@@ -50,7 +50,7 @@
 All versions: [Releases](../../releases).
 
 > **New in 0.14** — more goggles and a bigger toolbox:
-> **N3 and Integra** support (with IM-TAP), **Auto (USB)** source that picks the right goggles by itself,
+> **N3 and Integra** support (these **require [IM-TAP](https://github.com/IMFPV/IM-TAP) v1.78 or later** installed on the goggles), **Auto (USB)** source that picks the right goggles by itself,
 > **share the live video to phones with a QR code**, the **Control Room** view with a replay strip
 > (10/20/30/60 s, save clip), and a redesigned side panel. See [all changes](../../releases/tag/mac-v0.14).
 >
@@ -140,13 +140,15 @@ Same features on Mac and Windows.
 
 - **Stock DJI Goggles 3**: the DJI "Share Liveview" stream, about **10 Mbit/s**. Works as it is,
   nothing to install on the goggles. Choose **DJI liveview** as video source.
-- **[IM-TAP](https://github.com/IMFPV/IM-TAP)** (optional, a separate goggles modification, not part of IM-LINK) on **Goggles 3, N3 or Integra**: the drone's native video,
+- **[IM-TAP](https://github.com/IMFPV/IM-TAP)** (a separate goggles modification, not part of IM-LINK — **optional on Goggles 3, but required for N3 and Integra**; install **v1.78 or later**) on **Goggles 3, N3 or Integra**: the drone's native video,
   **H.264 or H.265** depending on the O4 video mode (4K 60 → H.264, 1080p 100 → H.265), 1440×1080,
   up to **100 fps** and over **60 Mbit/s**, no OSD, **over the USB-C cable only**. IM-LINK recognizes the codec by itself.
   IM-LINK only reads that stream, and can record the **original file bit-exact**, without re-encoding.
   IM-TAP video is fisheye: **Correct the lens** in the panel straightens it. The DJI liveview is already
   straight, so leave that off with stock goggles.
 - **Integra**: with IM-TAP over the USB-C cable (choose the *Integra* source, or let *Auto* find it).
+
+> **N3 and Integra have no stock DJI liveview**: they work **only with [IM-TAP](https://github.com/IMFPV/IM-TAP) (v1.78 or later)** over the USB-C cable. Install IM-TAP on the goggles first, then choose *G3 / N3 · IM-TAP* or *Integra* (or let *Auto* find them). Without IM-TAP, only stock Goggles 3 (DJI liveview) work.
 
 > **IM-TAP disclaimer.** IM-TAP is a separate, experimental project. It is a root modification of the goggles:
 > using it is at your own risk. It may void your warranty and could damage the device.
