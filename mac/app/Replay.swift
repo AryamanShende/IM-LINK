@@ -1,10 +1,10 @@
-// Replay: l'uscita viene compressa di continuo (encoder hardware) e gli ultimi 30 s restano in memoria
+// Replay: l'uscita viene compressa di continuo (encoder hardware) e l'ultimo minuto resta in memoria
 // (~75 MB). Col tasto S si salvano in un MP4 senza ricomprimere.
 import AVFoundation
 import VideoToolbox
 
 final class Replay {
-    static let secondi = 30.0
+    static let secondi = 60.0     // 1 minuto (18 dic 2026, era 30 s): ~375 MB a 50 Mbit/s
     private let coda = DispatchQueue(label: "replay")
     private var sessione: VTCompressionSession?
     private var dim = (0, 0)
@@ -94,10 +94,23 @@ final class Replay {
         }
     }
 
-    /// Salva gli ultimi 30 s. `fatto` arriva sul thread principale con il file o un errore.
-    func salva(_ fatto: @escaping (URL?, String?) -> Void) {
+    /// `lungo` secondi che iniziano circa `indietro` secondi fa (da un fotogramma chiave): slow-mo scelto dalla regia.
+    func tratto(da indietro: Double, lungo: Double) -> [CMSampleBuffer] {
+        let a = ultimi(indietro)
+        guard let p = a.first else { return [] }
+        let t0 = CMSampleBufferGetPresentationTimeStamp(p).seconds
+        return a.filter { CMSampleBufferGetPresentationTimeStamp($0).seconds - t0 < lungo }
+    }
+
+    /// Salva l'ultimo minuto, oppure solo un pezzo (`tratto`: secondi fa in cui inizia e durata, dal riquadro giallo
+    /// della regia; parte dal fotogramma chiave prima, quindi fino a ~1 s prima). Senza ricomprimere.
+    /// `fatto` arriva sul thread principale con il file o un errore.
+    /// `ultimi`: solo gli ultimi N secondi (10/20/30/60, scelti coi tasti della striscia).
+    func salva(ultimi sec: Double? = nil, tratto: (da: Double, lungo: Double)? = nil, _ fatto: @escaping (URL?, String?) -> Void) {
+        let scelti = tratto.map { self.tratto(da: $0.da, lungo: $0.lungo) } ?? sec.flatMap { $0 < Replay.secondi ? self.ultimi($0) : nil }
+        let nome = tratto == nil ? "replay" : "clip"
         coda.async { [self] in
-            let copia = pezzi
+            let copia = scelti ?? pezzi
             guard let primo = copia.first, Replay.chiave(primo), let fmt = CMSampleBufferGetFormatDescription(primo) else {
                 return DispatchQueue.main.async { fatto(nil, "Nothing to save yet: no output video.") }
             }
@@ -105,7 +118,7 @@ final class Replay {
                 do {
                     try FileManager.default.createDirectory(at: Registratore.cartella, withIntermediateDirectories: true)
                     let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd_HH-mm-ss"
-                    let u = Registratore.cartella.appendingPathComponent("replay_\(f.string(from: Date())).mp4")
+                    let u = Registratore.cartella.appendingPathComponent("\(nome)_\(f.string(from: Date())).mp4")
                     let w = try AVAssetWriter(outputURL: u, fileType: .mp4)
                     let i = AVAssetWriterInput(mediaType: .video, outputSettings: nil, sourceFormatHint: fmt)
                     w.add(i)

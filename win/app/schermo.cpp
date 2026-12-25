@@ -15,7 +15,7 @@ const char kShader[] = R"(
 Texture2D<float> ty : register(t0); Texture2D<float> tu : register(t1); Texture2D<float> tv : register(t2);
 Texture2D tc : register(t0);
 SamplerState s : register(s0);
-cbuffer c : register(b0) { float pieno; float3 vuoto; };
+cbuffer c : register(b0) { float pieno; float alfa; float2 vuoto; };
 struct V { float4 p : SV_Position; float2 uv : TEXCOORD0; };
 V vs(uint i : SV_VertexID) { V o; o.uv = float2((i << 1) & 2, i & 2); o.p = float4(o.uv * float2(2, -2) + float2(-1, 1), 0, 1); return o; }
 float4 video(V i) : SV_Target {
@@ -24,6 +24,7 @@ float4 video(V i) : SV_Target {
     return float4(saturate(float3(y + 1.5748 * v, y - 0.1873 * u - 0.4681 * v, y + 1.8556 * u)), 1);
 }
 float4 piatto(V i) : SV_Target { return float4(tc.Sample(s, i.uv).rgb, 1); }
+float4 velina(V i) : SV_Target { return tc.Sample(s, i.uv) * alfa; }
 )";
 
 HRESULT compila(const char *nome, const char *tipo, ID3DBlob **b) {
@@ -85,6 +86,18 @@ HRESULT Schermo::prepara() {
     if (SUCCEEDED(hr)) hr = compila("piatto", "ps_4_0", &b);
     if (SUCCEEDED(hr)) hr = dev_->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psPiatto_);
     rilascia(b);
+    if (SUCCEEDED(hr)) hr = compila("velina", "ps_4_0", &b);
+    if (SUCCEEDED(hr)) hr = dev_->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psVelina_);
+    rilascia(b);
+    if (FAILED(hr)) return hr;
+    D3D11_BLEND_DESC bd = {};
+    bd.RenderTarget[0].BlendEnable = TRUE;
+    bd.RenderTarget[0].SrcBlend = D3D11_BLEND_ONE; bd.RenderTarget[0].DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
+    bd.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
+    bd.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ONE; bd.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;
+    bd.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
+    bd.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+    hr = dev_->CreateBlendState(&bd, &misto_);
     if (FAILED(hr)) return hr;
     D3D11_SAMPLER_DESC s = {};
     s.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
@@ -102,14 +115,18 @@ void Schermo::chiudi() {
     chiudiEsterno();
     uscita_.chiudi();
     if (ctx_) ctx_->ClearState();
-    for (int i = 0; i < 3; i++) { rilascia(sv_[i]); rilascia(tv_[i]); }
+    rilasciaYuv(dal_); rilasciaYuv(riv_);
     rilascia(rtg_); rilascia(tg_); gw_ = gh_ = 0;
     for (int i = 0; i < kSlot; i++) { rilascia(scv_[i]); rilascia(tc_[i]); cw_[i] = ch_[i] = 0; }
     rilascia(cb_); rilascia(sam_);
-    rilascia(psPiatto_); rilascia(psVideo_); rilascia(vs_);
+    rilascia(misto_); rilascia(psVelina_); rilascia(psPiatto_); rilascia(psVideo_); rilascia(vs_);
     rilascia(sc_); rilascia(ctx_); rilascia(dev_);
-    vw_ = vh_ = 0;
-    pronta_ = false;
+}
+
+void Schermo::rilasciaYuv(Yuv &y) {
+    for (int i = 0; i < 3; i++) { rilascia(y.v[i]); rilascia(y.t[i]); }
+    y.w = y.h = 0;
+    y.pronta = false;
 }
 
 bool Schermo::tessitura(int w, int h, DXGI_FORMAT fmt, ID3D11Texture2D **t, ID3D11ShaderResourceView **v) {
@@ -133,21 +150,32 @@ bool Schermo::scrivi(ID3D11Texture2D *t, const uint8_t *src, int riga, int byte,
     return true;
 }
 
-bool Schermo::carica(const AVFrame *f) {
+bool Schermo::caricaIn(Yuv &y, const AVFrame *f) {
     if (!dev_ || (f->format != AV_PIX_FMT_YUV420P && f->format != AV_PIX_FMT_YUVJ420P)) return false;
     const int cw = (f->width + 1) / 2, ch = (f->height + 1) / 2;
-    if (vw_ != f->width || vh_ != f->height) {
-        pronta_ = false;
-        vw_ = vh_ = 0;
+    if (y.w != f->width || y.h != f->height) {
+        y.pronta = false;
+        y.w = y.h = 0;
         for (int i = 0; i < 3; i++)
-            if (!tessitura(i ? cw : f->width, i ? ch : f->height, DXGI_FORMAT_R8_UNORM, &tv_[i], &sv_[i])) return false;
-        vw_ = f->width; vh_ = f->height;
+            if (!tessitura(i ? cw : f->width, i ? ch : f->height, DXGI_FORMAT_R8_UNORM, &y.t[i], &y.v[i])) return false;
+        y.w = f->width; y.h = f->height;
     }
-    pieno_ = f->format == AV_PIX_FMT_YUVJ420P || f->color_range == AVCOL_RANGE_JPEG;
+    y.pieno = f->format == AV_PIX_FMT_YUVJ420P || f->color_range == AVCOL_RANGE_JPEG;
     for (int i = 0; i < 3; i++)
-        if (!scrivi(tv_[i], f->data[i], f->linesize[i], i ? cw : f->width, i ? ch : f->height)) return false;
-    pronta_ = true;
+        if (!scrivi(y.t[i], f->data[i], f->linesize[i], i ? cw : f->width, i ? ch : f->height)) return false;
+    y.pronta = true;
     return true;
+}
+
+bool Schermo::carica(const AVFrame *f) { return caricaIn(dal_, f); }
+bool Schermo::caricaRivisto(const AVFrame *f) { return caricaIn(riv_, f); }
+
+void Schermo::disegnaYuv(const Yuv &y, const RECT &r) {
+    if (!y.pronta) return;
+    const float c[4] = { y.pieno ? 1.f : 0.f, 0, 0, 0 };
+    ctx_->UpdateSubresource(cb_, 0, nullptr, c, 0, 0);
+    ctx_->PSSetConstantBuffers(0, 1, &cb_);
+    video(y.v, 3, psVideo_, y.w, y.h, r);
 }
 
 void Schermo::caricaCartello(int k, const Cartello &c) {
@@ -160,8 +188,9 @@ void Schermo::caricaCartello(int k, const Cartello &c) {
     scrivi(tc_[k], reinterpret_cast<const uint8_t *>(c.px.data()), c.w * 4, c.w * 4, c.h);
 }
 
-ID3D11Texture2D *Schermo::grezzoBGRA() {
-    if (!dev_ || !pronta_) return nullptr;
+ID3D11Texture2D *Schermo::rivistoBGRA() {
+    if (!dev_ || !riv_.pronta) return nullptr;
+    const int vw_ = riv_.w, vh_ = riv_.h;
     if (gw_ != vw_ || gh_ != vh_) {
         rilascia(rtg_); rilascia(tg_);
         gw_ = gh_ = 0;
@@ -182,10 +211,7 @@ ID3D11Texture2D *Schermo::grezzoBGRA() {
     ctx_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     ctx_->VSSetShader(vs_, nullptr, 0);
     ctx_->PSSetSamplers(0, 1, &sam_);
-    const float c[4] = { pieno_ ? 1.f : 0.f, 0, 0, 0 };
-    ctx_->UpdateSubresource(cb_, 0, nullptr, c, 0, 0);
-    ctx_->PSSetConstantBuffers(0, 1, &cb_);
-    video(sv_, 3, psVideo_, vw_, vh_, RECT{ 0, 0, vw_, vh_ });
+    disegnaYuv(riv_, RECT{ 0, 0, vw_, vh_ });
     ID3D11ShaderResourceView *nessuna[3] = {};
     ctx_->PSSetShaderResources(0, 3, nessuna);
     ID3D11RenderTargetView *nessuno = nullptr;
@@ -232,11 +258,10 @@ HRESULT Schermo::disegna(int w, int h, const std::vector<Strato> &strati, Cartel
     ctx_->VSSetShader(vs_, nullptr, 0);
     ctx_->PSSetSamplers(0, 1, &sam_);
     for (const Strato &s : strati) {
-        if (s.tipo == Strato::grezzo && pronta_) {
-            const float c[4] = { pieno_ ? 1.f : 0.f, 0, 0, 0 };
-            ctx_->UpdateSubresource(cb_, 0, nullptr, c, 0, 0);
-            ctx_->PSSetConstantBuffers(0, 1, &cb_);
-            video(sv_, 3, psVideo_, vw_, vh_, s.r);
+        if (s.tipo == Strato::grezzo) {
+            disegnaYuv(dal_, s.r);
+        } else if (s.tipo == Strato::rivisto) {
+            disegnaYuv(riv_.pronta ? riv_ : dal_, s.r);
         } else if (s.tipo == Strato::uscita) {
             int uw, uh;
             ID3D11ShaderResourceView *v = uscita_.vista(uw, uh);
@@ -248,6 +273,17 @@ HRESULT Schermo::disegna(int w, int h, const std::vector<Strato> &strati, Cartel
             ctx_->PSSetShader(psPiatto_, nullptr, 0);
             ctx_->PSSetShaderResources(0, 1, &scv_[s.slot]);
             ctx_->Draw(3, 0);
+        } else if (s.tipo == Strato::velina && s.slot >= 0 && s.slot < kSlot && scv_[s.slot] && s.alfa > 0.004f) {
+            const float c[4] = { 0, s.alfa, 0, 0 };
+            ctx_->UpdateSubresource(cb_, 0, nullptr, c, 0, 0);
+            ctx_->PSSetConstantBuffers(0, 1, &cb_);
+            D3D11_VIEWPORT vp = { float(s.r.left), float(s.r.top), float(cw_[s.slot]), float(ch_[s.slot]), 0, 1 };
+            ctx_->RSSetViewports(1, &vp);
+            ctx_->OMSetBlendState(misto_, nullptr, 0xffffffff);
+            ctx_->PSSetShader(psVelina_, nullptr, 0);
+            ctx_->PSSetShaderResources(0, 1, &scv_[s.slot]);
+            ctx_->Draw(3, 0);
+            ctx_->OMSetBlendState(nullptr, nullptr, 0xffffffff);
         }
     }
     ID3D11ShaderResourceView *nessuna[3] = {};
@@ -314,7 +350,7 @@ void Schermo::chiudiEsterno() {
     w2_ = h2_ = 0;
 }
 
-HRESULT Schermo::disegnaEsterno(bool uscita) {
+HRESULT Schermo::disegnaEsterno(Cosa cosa) {
     if (!sc2_) return S_OK;
     RECT c;
     GetClientRect(f2_, &c);
@@ -344,14 +380,10 @@ HRESULT Schermo::disegnaEsterno(bool uscita) {
     ctx_->PSSetSamplers(0, 1, &sam_);
     const RECT tutto = { 0, 0, w, h };
     int uw = 0, uh = 0;
-    ID3D11ShaderResourceView *v = uscita ? uscita_.vista(uw, uh) : nullptr;
+    ID3D11ShaderResourceView *v = cosa == kUscita ? uscita_.vista(uw, uh) : nullptr;
     if (v) video(&v, 1, psPiatto_, uw, uh, tutto);
-    else if (pronta_) {                                  // video grezzo (o uscita non ancora pronta)
-        const float k[4] = { pieno_ ? 1.f : 0.f, 0, 0, 0 };
-        ctx_->UpdateSubresource(cb_, 0, nullptr, k, 0, 0);
-        ctx_->PSSetConstantBuffers(0, 1, &cb_);
-        video(sv_, 3, psVideo_, vw_, vh_, tutto);
-    }
+    else if (cosa == kRivisto && riv_.pronta) disegnaYuv(riv_, tutto);
+    else disegnaYuv(dal_, tutto);                        // video grezzo (o uscita non ancora pronta)
     ID3D11ShaderResourceView *nessuna[3] = {};
     ctx_->PSSetShaderResources(0, 3, nessuna);
     hr = sc2_->Present(0, 0);

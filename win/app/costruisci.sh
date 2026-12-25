@@ -9,7 +9,7 @@ cd "$(dirname "$0")"
 PRIVATE=()
 PUBBLICA=0
 for a in "$@"; do case "$a" in --pubblica) PUBBLICA=1 ;; esac; done
-FLAG=(); EXTRA=()
+FLAG=(${FLAG[@]+"${FLAG[@]}"}); EXTRA=(${EXTRA[@]+"${EXTRA[@]}"})
 if [ $PUBBLICA = 0 ]; then
   for p in ${PRIVATE[@]+"${PRIVATE[@]}"}; do FLAG+=(-D "${p%%:*}=1"); EXTRA+=("${p#*:}"); done
 fi
@@ -27,6 +27,10 @@ if [ $PUBBLICA = 1 ]; then BASE=../pubblica; mkdir -p "$BASE"; else BASE=..; fi
 OUT="$BASE/IM-LINK Win"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 [ -f icona.ico ] || python3 icona.py ../../mac/icona/app.png icona.ico
+# numero di build = data e ora, come il Mac; nelle proprietà dell'exe i numeri 3 e 4 sono mese-giorno e ore-minuti
+BUILD=$(date +%Y%m%d.%H%M)
+printf '#define IML_BUILD "%s"\n#define IML_BUILD_W L"%s"\n#define IML_BUILD_N %d,%d\n' \
+  "$BUILD" "$BUILD" "$((10#${BUILD:4:4}))" "$((10#${BUILD:9:4}))" >"$T/build.h"
 # logo IMFPV (tondo) dentro l'exe: app/logo.jpg (copia di web/logo.jpg del progetto)
 cp logo.jpg "$T/logo.jpg"
 $P-windres -c 65001 -I"$T" imlink.rc -O coff -o "$T/imlink.o"
@@ -46,10 +50,10 @@ done
 # -static: il codice del compilatore sta dentro l'exe. 0x0A00 = Windows 10.
 $P-g++ -std=c++17 -O2 -Wall -Wextra -Wno-missing-field-initializers -Wno-unknown-pragmas -DUNICODE -D_UNICODE \
   -D_WIN32_WINNT=0x0A00 -DNOMINMAX -DWIN32_LEAN_AND_MEAN -I"$FF/include" -municode -mwindows -static \
-  ${FLAG[@]+"${FLAG[@]}"} -I"$T/spout" main.cpp ricevitore.cpp decoder.cpp schermo.cpp registratore.cpp uscita.cpp pannello.cpp impostazioni.cpp \
-  spout.cpp codifica.cpp audio.cpp diretta.cpp chiavi.cpp regnativo.cpp attesa.cpp regfinestra.cpp rivedi.cpp ${EXTRA[@]+"${EXTRA[@]}"} "${SPO[@]}" "$T/stab.o" "$T/lut.o" "$T/imlink.o" -o "$T/app.exe" \
+  ${FLAG[@]+"${FLAG[@]}"} -I"$T" -I"$T/spout" main.cpp ricevitore.cpp decoder.cpp schermo.cpp registratore.cpp uscita.cpp pannello.cpp impostazioni.cpp \
+  spout.cpp codifica.cpp audio.cpp diretta.cpp chiavi.cpp regnativo.cpp attesa.cpp osd.cpp regia.cpp regfinestra.cpp rivedi.cpp telefoni.cpp qr.cpp integra.cpp ${EXTRA[@]+"${EXTRA[@]}"} "${SPO[@]}" "$T/stab.o" "$T/lut.o" "$T/imlink.o" -o "$T/app.exe" \
   "$FF/lib/libavformat.dll.a" "$FF/lib/libavcodec.dll.a" "$FF/lib/libavutil.dll.a" "$FF/lib/libswresample.dll.a" \
-  -ld3d11 -ldxgi -ldxguid -ld3dcompiler -lws2_32 -liphlpapi -lwinmm -lshell32 -luser32 -lgdi32 -ladvapi32 -lole32 -luuid -lwindowscodecs -lcomdlg32 -lshlwapi -lpsapi -lversion -lcomctl32 -lgdiplus -lmfplat -lmf -lmfreadwrite -lmfuuid -s
+  -ld3d11 -ldxgi -ldxguid -ld3dcompiler -lws2_32 -liphlpapi -lwinmm -lshell32 -luser32 -lgdi32 -ladvapi32 -lole32 -loleaut32 -luuid -lwindowscodecs -lcomdlg32 -lshlwapi -lpsapi -lversion -lcomctl32 -lgdiplus -lmfplat -lmf -lmfreadwrite -lmfuuid -lwinusb -lsetupapi -lurlmon -lwinhttp -s
 # Controllo: deve essere davvero un programma Windows a 64 bit (PE32+, x86-64, finestra).
 python3 - "$T/app.exe" <<'C'
 import struct, sys
@@ -70,7 +74,7 @@ crlf "$FF/FFmpeg-LGPL.txt" "$OUT/FFmpeg-LGPL.txt"
 crlf ../NOTICE "$OUT/NOTICE.txt"
 crlf ../THIRD-PARTY-LICENSES.txt "$OUT/THIRD-PARTY-LICENSES.txt"
 # parti private di manuale e README tra "<!-- PRIVATA -->" e "<!-- /PRIVATA -->" (README: righe "#PRIVATA" e "#/PRIVATA")
-filtra() { python3 - "$1" "$2" $PUBBLICA <<'F'
+filtra() { python3 - "$1" "$2" $PUBBLICA 0 <<'F'
 import re, sys
 s = open(sys.argv[1], encoding="utf-8").read()
 if sys.argv[3] == "1":
@@ -91,5 +95,5 @@ V=$(sed -n 's/^#define IML_VERSIONE *"\(.*\)"/\1/p' versione.h)
 Z="IM-LINK-Win-$V.zip"
 rm -f "$BASE/IM-LINK-Win.zip" "$BASE/$Z"
 ( cd "$BASE" && zip -qrX "$Z" "IM-LINK Win" -x "*.DS_Store" )
-echo "Fatto: $(cd "$BASE" && pwd)/$Z"
+echo "Fatto: $(cd "$BASE" && pwd)/$Z  (versione $V, build $BUILD)"
 echo "SHA-256: $(shasum -a 256 "$BASE/$Z" | cut -d' ' -f1)"

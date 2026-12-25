@@ -19,7 +19,7 @@ BEGIN
       VALUE "FileDescription", "IM-LINK Win"
       VALUE "ProductName", "IM-LINK Win"
       VALUE "FileVersion", IML_VERSIONE
-      VALUE "ProductVersion", IML_VERSIONE
+      VALUE "ProductVersion", IML_VERSIONE " build " IML_BUILD
       VALUE "OriginalFilename", "IM-LINK Win.exe"
     END
   END

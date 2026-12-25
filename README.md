@@ -5,13 +5,13 @@
 <h1 align="center">IM-LINK</h1>
 
 <p align="center">
-  <b>Live video from DJI Goggles 3 on your computer.</b><br>
-  Wi-Fi or USB-C · record · 30 s replay · slow-mo · OBS · live streaming · HDMI
+  <b>Live video from DJI goggles on your computer.</b><br>
+  Goggles 3 · N3 · Integra — Wi-Fi or USB-C · record · replay · slow-mo · QR to phones · OBS · live streaming · HDMI
 </p>
 
 <p align="center">
-  <a href="../../releases/download/mac-v0.13/IM-LINK-Mac-0.13.dmg"><img src="https://img.shields.io/badge/Download%20for%20Mac-v0.13-fed401?style=for-the-badge&logo=apple&logoColor=white&labelColor=111111" alt="Download for Mac"></a>
-  <a href="../../releases/download/win-v0.9/IM-LINK-Win-0.9.zip"><img src="https://img.shields.io/badge/Download%20for%20Windows-v0.9-fed401?style=for-the-badge&logo=windows&logoColor=white&labelColor=111111" alt="Download for Windows"></a>
+  <a href="../../releases/download/mac-v0.14/IM-LINK-Mac-0.14.dmg"><img src="https://img.shields.io/badge/Download%20for%20Mac-v0.14-fed401?style=for-the-badge&logo=apple&logoColor=white&labelColor=111111" alt="Download for Mac"></a>
+  <a href="../../releases/download/win-v0.14/IM-LINK-Win-0.14.zip"><img src="https://img.shields.io/badge/Download%20for%20Windows-v0.14-fed401?style=for-the-badge&logo=windows&logoColor=white&labelColor=111111" alt="Download for Windows"></a>
 </p>
 
 <p align="center">
@@ -22,6 +22,10 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-fed401?labelColor=111111" alt="MIT license"></a>
   <a href="https://www.instagram.com/_ivanmole_/"><img src="https://img.shields.io/badge/by-IMFPV-fed401?logo=instagram&logoColor=white&labelColor=111111" alt="by IMFPV"></a>
 </p>
+
+> **IM-LINK is free and open source, but the hardware isn't.** To support new goggles I have to buy them,
+> even the ones I don't fly with. If IM-LINK is useful to you and you'd like more features and more goggles supported,
+> you can [buy me a coffee ☕](https://buymeacoffee.com/imfpv). Thank you!
 
 ![IM-LINK with the live view of a DJI Goggles 3](docs/cover.png)
 
@@ -39,15 +43,19 @@
 
 | | Version | Download | Needs |
 |---|---|---|---|
-| 🍎 **IM-LINK Mac** | 0.13 | [**IM-LINK-Mac-0.13.dmg**](../../releases/download/mac-v0.13/IM-LINK-Mac-0.13.dmg) | macOS 14+, Apple Silicon (M1 or later) |
-| 🪟 **IM-LINK Win** | 0.9 | [**IM-LINK-Win-0.9.zip**](../../releases/download/win-v0.9/IM-LINK-Win-0.9.zip) | Windows 10/11, 64-bit |
+| 🍎 **IM-LINK Mac** | 0.14 | [**IM-LINK-Mac-0.14.dmg**](../../releases/download/mac-v0.14/IM-LINK-Mac-0.14.dmg) | macOS 14+, Apple Silicon (M1 or later) |
+| 🪟 **IM-LINK Win** | 0.14 | [**IM-LINK-Win-0.14.zip**](../../releases/download/win-v0.14/IM-LINK-Win-0.14.zip) | Windows 10/11, 64-bit |
 | 🐧 IM-LINK Linux | — | coming soon | Linux |
 
 All versions: [Releases](../../releases).
 
-> **First public version.** This is the first public release of IM-LINK. If something doesn't work
-> on your setup, or you have ideas and requests, please open an [Issue](../../issues)
-> or write to [@\_ivanmole\_](https://www.instagram.com/_ivanmole_/) on Instagram.
+> **New in 0.14** — more goggles and a bigger toolbox:
+> **N3 and Integra** support (with IM-TAP), **Auto (USB)** source that picks the right goggles by itself,
+> **share the live video to phones with a QR code**, the **Control Room** view with a replay strip
+> (10/20/30/60 s, save clip), and a redesigned side panel. See [all changes](../../releases/tag/mac-v0.14).
+>
+> If something doesn't work on your setup, or you have ideas and requests, please open an
+> [Issue](../../issues) or write to [@\_ivanmole\_](https://www.instagram.com/_ivanmole_/) on Instagram.
 
 ---
 
@@ -105,9 +113,15 @@ Same features on Mac and Windows.
 
 <img src="docs/img/panel.png" width="230" align="right" alt="IM-LINK side panel">
 
-- **R** records, **S** saves the last 30 seconds (replay).
+- **Video source**: **Auto (USB)** picks the right goggles on the cable by itself
+  (stock Goggles 3, Goggles 3 / N3 with IM-TAP, or Integra). For Wi-Fi, choose *DJI liveview*.
+- **R** records, **S** saves the last seconds as a replay (**10, 20, 30 or 60 s**).
   Files go to *Movies › IM-LINK Mac* on Mac, *Videos › IM-LINK Win* on Windows.
-- **M** slow-mo: the last 10 seconds again in slow motion, in the window, OBS and the live stream.
+- **M** slow-mo: the last seconds again in slow motion, in the window, OBS and the live stream.
+- **Control Room** (key **W**): raw and output side by side, a replay strip with flags, big buttons,
+  and *Save clip* to export just the part you marked.
+- **Phones**: tick *Share video to phones* and a **QR code** appears — scan it with a phone on the
+  same Wi-Fi and it watches the live video in the browser.
 - **Stabilization** (no gyro needed, it reads the motion from the picture):
   Instant (no added delay) or Smooth (steadier, 0.1–0.2 s later).
 - **Framing**: 4:3, 16:9, **9:16 for Reels/TikTok**, 1:1, plus zoom.
@@ -126,24 +140,52 @@ Same features on Mac and Windows.
 
 - **Stock DJI Goggles 3**: the DJI "Share Liveview" stream, about **10 Mbit/s**. Works as it is,
   nothing to install on the goggles. Choose **DJI liveview** as video source.
-- **IM-TAP** (coming soon, a separate goggles modification, not part of IM-LINK): the drone's native video,
+- **[IM-TAP](https://github.com/IMFPV/IM-TAP)** (optional, a separate goggles modification, not part of IM-LINK) on **Goggles 3, N3 or Integra**: the drone's native video,
   **H.264 or H.265** depending on the O4 video mode (4K 60 → H.264, 1080p 100 → H.265), 1440×1080,
   up to **100 fps** and over **60 Mbit/s**, no OSD, **over the USB-C cable only**. IM-LINK recognizes the codec by itself.
   IM-LINK only reads that stream, and can record the **original file bit-exact**, without re-encoding.
   IM-TAP video is fisheye: **Correct the lens** in the panel straightens it. The DJI liveview is already
   straight, so leave that off with stock goggles.
+- **Integra**: with IM-TAP over the USB-C cable (choose the *Integra* source, or let *Auto* find it).
 
-> **IM-TAP disclaimer.** IM-TAP is not released yet. It is a root modification of the goggles:
+> **IM-TAP disclaimer.** IM-TAP is a separate, experimental project. It is a root modification of the goggles:
 > using it is at your own risk. It may void your warranty and could damage the device.
 > IMFPV accepts no responsibility for any damage or loss.
 > IM-LINK itself works with stock goggles and never changes anything on them.
 
 > Always fly with the goggles: the computer picture is for watching, recording and streaming.
 
+## Troubleshooting
+
+Quick fixes below; full list in the **[FAQ & Troubleshooting](docs/FAQ.md)** (English + Italiano).
+
+**The app won't open.**
+- *Mac*: macOS blocks unsigned apps, sometimes saying it is *"damaged"*. Run the `xattr` line in [Install](#install) once. If it still won't open, right-click the app › **Open**, or allow it in **System Settings › Privacy & Security › Open anyway**.
+- *Windows*: on *"Windows protected your PC"* click **More info › Run anyway**. Keep the extracted folder together — there is no installer.
+
+**No video / goggles not detected.**
+- Turn the goggles and the drone on, and **close DJI Fly** on your phone.
+- Use a **USB-C *data* cable** (some cables are charge-only), and on Goggles 3 turn on **Settings › About › OTG Wired Connection to Computer**.
+- Pick the right **source**: *Auto (USB)* over the cable, or *DJI liveview* for Wi-Fi.
+- *Mac*: if asked for **local network** access, click **Allow**.
+
+**Share to phones (QR) doesn't work.** The phone must be on the **same Wi-Fi** as the computer. On Windows, allow IM-LINK through the **firewall** the first time (choose *Allow*).
+
+**Using [IM-TAP](https://github.com/IMFPV/IM-TAP) and it says *"ADB not found"* or *"missing PyUSB"*.** Run **Prepare Mac** (or *Prepare Windows*) in IM-TAP. On Mac this needs **[Homebrew](https://brew.sh)** already installed — IM-TAP doesn't install it for you; the commands are standard and safe to re-run:
+```bash
+brew install python libusb
+brew install --cask android-platform-tools
+python3 -m pip install --break-system-packages pyusb
+```
+
+**IM-TAP video stutters at 100 fps.** At 1080p 100 the O4 sends H.265, decoded in software — it's CPU heavy. Close other heavy apps, or set the O4 to a lower bitrate (around 20–25 Mbit/s).
+
+**Still stuck?** Open an [Issue](../../issues) or write to [@\_ivanmole\_](https://www.instagram.com/_ivanmole_/).
+
 ## Tested with
 
-DJI Goggles 3, firmware 01.00.14.00 and 01.00.16.00, with O4 air units, on a Mac with Apple Silicon
-and a Windows 11 PC. Other goggles have not been tested.
+DJI **Goggles 3** (firmware 01.00.14.00 and 01.00.16.00), **N3** and **Integra**, with O4 air units,
+on a Mac with Apple Silicon and a Windows 11 PC. Other goggles have not been tested.
 DJI firmware updates can change how the goggles share video.
 
 ## Build from source
@@ -161,7 +203,8 @@ streaming service you chose.
 
 ## Support
 
-IM-LINK is free. I build it in my spare time, between flights and test benches.
+IM-LINK is free. I build it in my spare time, between flights and test benches, and I buy the goggles
+I add support for.
 If it helps your flying, you can [buy me a coffee ☕](https://buymeacoffee.com/imfpv): it helps me keep it going and add new features.
 
 ## License and credits
@@ -170,7 +213,7 @@ IM-LINK code: [MIT](LICENSE). Third-party software and references, with their li
 [NOTICE](NOTICE) (Mac: [mac/NOTICE](mac/NOTICE), Windows: [win/NOTICE](win/NOTICE)).
 
 - [FFmpeg](https://ffmpeg.org) (LGPL 2.1+) for H.264/H.265 decoding, as separate, replaceable libraries.
-  Source: `ffmpeg-8.1.1.tar.xz` in the [Mac 0.13](../../releases/tag/mac-v0.13) and [Win 0.9](../../releases/tag/win-v0.9) releases.
+  Source: `ffmpeg-8.1.1.tar.xz` in the [Mac 0.14](../../releases/tag/mac-v0.14) and [Win 0.14](../../releases/tag/win-v0.14) releases.
 - [Syphon Framework](https://github.com/Syphon/Syphon-Framework) (BSD) for OBS output on Mac.
 - [DJI Goggles Bridge](https://github.com/Evols/dji-goggles-bridge) by Baptiste Hutteau and contributors
   (CC BY 4.0), reference for the USB-C cable input.

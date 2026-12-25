@@ -14,6 +14,10 @@ enum Modo { cerca = 0, wifi = 1, cavo = 2 };   // cerca: nessun collegamento, mo
 struct Testi {
     std::wstring titolo, aiuto, avviso, tasti;
     COLORREF colore = RGB(255, 255, 255);
+    // semaforo (Semaforo.swift del Mac): 0 spento, 1 rosso, 2 giallo, 3 verde; con la sua scritta
+    int luce = 0;
+    std::wstring luceTesto;
+    std::wstring modello;                     // goggles sul cavo ("Goggles 3"); vuoto = "Goggles" in grigio
 };
 
 bool avvia();                                 // GDI+ (una volta, dal thread della finestra)

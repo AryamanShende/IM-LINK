@@ -4,6 +4,8 @@
 #include "decoder.h"
 #include <cstdlib>
 #include <cstring>
+#include <algorithm>
+#include <thread>
 extern "C" {
 #include <libavcodec/avcodec.h>
 }
@@ -24,11 +26,14 @@ bool Decoder::apriCon(int m) {
     p_ = av_parser_init(codec->id);
     c_ = avcodec_alloc_context3(codec);
     if (!p_ || !c_) return false;
-    // IM-TAP H.264 (~64 Mbit/s, 5 slice per immagine, quasi mai fotogrammi chiave): un thread per slice,
-    // come il Mac (77 → 244 fps), senza il fotogramma di ritardo dei thread per immagine.
-    // H.265 in software: thread per immagine (più ritardo, ma senza non ce la fa). Da provare sul PC.
-    c_->thread_count = m == 2 ? 5 : hevc ? 0 : 1;
-    c_->thread_type = m == 2 ? FF_THREAD_SLICE : hevc ? FF_THREAD_FRAME | FF_THREAD_SLICE : FF_THREAD_SLICE;
+    // IM-TAP, come il Mac dal 17 dic 2026: sempre software con OUTPUT_CORRUPT + SHOW_ALL qui sotto (l'H.264
+    // del tap può essere Open-GOP). Modo 1, H.265: con la O4 a potenza piena arriva 1440x1080 a 100 fps,
+    // ~66 Mbit/s, 10 slice (Mac 18 dic). Con 2 thread per immagine non ce la fa (M1: 94 fps), la coda salta
+    // e l'immagine resta a blocchi; come il Mac (build 20261218.0920) thread per immagine secondo i core,
+    // da 4 a 6 (~5 immagini di ritardo, 50 ms a 100 fps). Modo 2, H.264 (High): thread per slice.
+    const int core = int(std::thread::hardware_concurrency());
+    c_->thread_count = m == 2 ? 5 : hevc ? std::clamp(core, 4, 6) : 1;
+    c_->thread_type = m == 2 ? FF_THREAD_SLICE : hevc ? FF_THREAD_FRAME : FF_THREAD_SLICE;
     c_->flags |= AV_CODEC_FLAG_OUTPUT_CORRUPT;
     c_->flags2 |= AV_CODEC_FLAG2_SHOW_ALL;
     modo_ = m;

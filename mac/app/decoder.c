@@ -4,8 +4,10 @@
 #include "decoder.h"
 #include <libavcodec/avcodec.h>
 #include <VideoToolbox/VideoToolbox.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 struct iml_decoder {
     AVCodecContext *c;
@@ -19,16 +21,26 @@ struct iml_decoder {
     CVPixelBufferPoolRef pool;
     int w, h, full;
     int hevc;          // 0 = H.264 (liveview DJI), 1 = H.265 (IM-TAP)
-    int hw;            // IM-TAP H.265: decodifica hardware
+    int hw;            // decodifica hardware (VideoToolbox): oggi sempre 0
     int fette;         // IM-TAP H.264: libavcodec con un thread per slice (5 per immagine)
-    // IM-TAP: libavcodec qui fa solo da parser. In software, su M1 (dic 2026): H.265 a 60 Mbit/s
-    // 6 fps, H.264 1440x1080 a 64 Mbit/s 44 fps. Troppo poco: VideoToolbox.
+    int vtDentro, vtFuori;   // fotogrammi dati a VideoToolbox e immagini uscite (oggi non usato)
+    int modo;          // ultimo modo chiesto (vedi iml_decoder_set_hevc)
+    // H.265 (IM-TAP): dopo un collegamento o un salto le immagini si costruiscono su riferimenti che
+    // mancano e si vedono a blocchi. Non si mostrano fino al primo IRAP, al massimo per 2 s.
+    int attesaChiave; double attesaDa;
+    // VideoToolbox: era per l'H.265 di IM-TAP (in software, 12 dic 2026: 6 fps a 60 Mbit/s con un
+    // thread). Dal 17 dic l'H.265 va in libavcodec con 2 thread (vedi apri); il codice resta qui.
     VTDecompressionSessionRef vt;
     CMVideoFormatDescriptionRef fmt;
     uint8_t ps[3][1024]; int psl[3];   // H.265: VPS, SPS, PPS; H.264: SPS, PPS
     uint8_t *camp; int campCap;        // fotogramma in formato "lunghezza + NAL"
     iml_packet_cb pcb; void *pctx;     // registrazione dell'originale senza ricompressione
 };
+
+static double ora(void) {
+    struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec + ts.tv_nsec * 1e-9;
+}
 
 void iml_decoder_set_packet_cb(iml_decoder *d, iml_packet_cb cb, void *ctx) { d->pcb = cb; d->pctx = ctx; }
 
@@ -43,6 +55,12 @@ static int apri(iml_decoder *d) {
     // su M1, senza il fotogramma di ritardo dei thread per immagine (prova col tap, 12 dic 2026).
     d->c->thread_count = d->fette ? 5 : 1;
     if (d->fette) d->c->thread_type = FF_THREAD_SLICE;
+    // IM-TAP H.265: VideoToolbox su questo flusso decodifica 2 immagini su 600 (riferimenti che
+    // mancano, prova del 17 dic 2026); libavcodec con SHOW_ALL tutte. 6 thread per immagine (18 dic
+    // 2026): con la O4 a potenza piena il tap manda H.265 1440x1080 a 100 fps, ~66 Mbit/s, 10 slice per
+    // immagine. Su M1 2 thread fanno 94 fps (meno di 100: la coda supera 0,4 s, salto, blocchi fino al
+    // fotogramma chiave e di nuovo), 4 thread 130, 6 thread 163. Ritardo: 5 immagini, 50 ms a 100 fps.
+    if (d->hevc) { d->c->thread_count = 6; d->c->thread_type = FF_THREAD_FRAME; }
     d->c->flags |= AV_CODEC_FLAG_OUTPUT_CORRUPT;
     d->c->flags2 |= AV_CODEC_FLAG2_SHOW_ALL;
     return avcodec_open2(d->c, codec, NULL);
@@ -64,12 +82,16 @@ void iml_decoder_reset(iml_decoder *d) {
     // Solo il parser: le immagini di riferimento restano, così lo schermo non torna grigio.
     av_parser_close(d->p);
     d->p = av_parser_init(d->hevc ? AV_CODEC_ID_HEVC : AV_CODEC_ID_H264);
+    if (d->hevc || d->fette) { d->attesaChiave = 1; d->attesaDa = ora(); }   // IM-TAP (H.265 o H.264)
 }
 
 int iml_decoder_set_hevc(iml_decoder *d, int modo) {
-    int hevc = modo == 1, hw = modo == 1, fette = modo == 2;
-    if (hevc == d->hevc && hw == d->hw && fette == d->fette) return 0;
-    d->hw = hw; d->fette = fette;
+    // Stesso modo di prima: niente da rifare (anche se l'H.265 è passato da VideoToolbox a libavcodec,
+    // che resta, coi parametri che ha già).
+    if (modo == d->modo) return 0;
+    d->modo = modo;
+    int hevc = modo == 1, hw = 0, fette = modo == 2;
+    d->hw = hw; d->fette = fette; d->vtDentro = d->vtFuori = 0;
     av_parser_close(d->p); d->p = NULL;
     avcodec_free_context(&d->c);
     if (d->vt) { VTDecompressionSessionInvalidate(d->vt); CFRelease(d->vt); d->vt = NULL; }
@@ -79,10 +101,22 @@ int iml_decoder_set_hevc(iml_decoder *d, int modo) {
     return apri(d);
 }
 
+/// Il fotogramma è un punto da cui l'immagine è pulita? H.265: IRAP (IDR, CRA, BLA: tipi 16-21).
+/// H.264: IDR (tipo 5) o SEI recovery point (tipo 6 con payload 6, flusso Open-GOP).
+__attribute__((unused)) static int ha_irap(const uint8_t *b, int n, int hevc) {
+    for (int i = 0; i + 4 < n; i++)
+        if (b[i] == 0 && b[i + 1] == 0 && b[i + 2] == 1) {
+            if (hevc) { int t = (b[i + 3] >> 1) & 0x3f; if (t >= 16 && t <= 21) return 1; }
+            else { int t = b[i + 3] & 0x1f; if (t == 5 || (t == 6 && b[i + 4] == 6)) return 1; }
+            i += 2;
+        }
+    return 0;
+}
+
 static void vt_uscita(void *ref, void *fr, OSStatus st, VTDecodeInfoFlags fl, CVImageBufferRef img, CMTime pts, CMTime dur) {
     iml_decoder *d = ref;
     (void)fr; (void)fl; (void)pts; (void)dur;
-    if (st == noErr && img) d->cb(d->ctx, img);
+    if (st == noErr && img) { d->vtFuori++; d->cb(d->ctx, img); }
 }
 
 static void vt_apri(iml_decoder *d) {
@@ -201,10 +235,17 @@ void iml_decoder_feed(iml_decoder *d, const uint8_t *data, int len) {
         if (n > 0 && d->pcb) d->pcb(d->pctx, out, n);
         if (n > 0 && d->hw) {
             vt_fotogramma(d, out, n);
-        } else if (n > 0) {
+        } else if (n > 0 && d->c) {
             d->pkt->data = out; d->pkt->size = n;
             avcodec_send_packet(d->c, d->pkt);   // un errore riguarda solo questo fotogramma
-            while (avcodec_receive_frame(d->c, d->f) >= 0) { consegna(d); av_frame_unref(d->f); }
+            while (avcodec_receive_frame(d->c, d->f) >= 0) {
+                // Dopo un salto si mostra dall'immagine chiave in uscita, non da quella in entrata: coi
+                // thread per immagine escono ancora 5 immagini rovinate dopo che l'IRAP è entrato
+                // (18 dic 2026, "frame sporco" dopo un lag a 100 fps).
+                if (d->attesaChiave && ((d->f->flags & AV_FRAME_FLAG_KEY) || ora() - d->attesaDa > 2)) d->attesaChiave = 0;
+                if (!d->attesaChiave) consegna(d);
+                av_frame_unref(d->f);
+            }
         } else if (used == 0) return;
     }
 }

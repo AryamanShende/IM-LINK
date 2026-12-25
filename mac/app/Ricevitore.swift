@@ -2,6 +2,7 @@
 // Stessa logica e stessi byte di bin/glz-wifi-rx, copiati dalla cattura DJI Fly del 7 dic 2026:
 // cambiano solo sessione e contatori. Nessun comando ai goggles: solo avvio e conferme.
 import Foundation
+import AVFoundation
 
 func adesso() -> Double { Double(DispatchTime.now().uptimeNanoseconds) / 1e9 }
 
@@ -11,13 +12,14 @@ func esadecimale(_ s: String) -> [UInt8] {
 }
 
 enum Stato { case senzaRete, attesa, muto, video }
-enum Via { case wifi, usb, imtap }
+enum Via { case wifi, usb, imtap, demo }
 
 struct Statistiche {
     var stato = Stato.senzaRete
     var via = Via.wifi
     var erroreUsb = ""                                   // ultimo problema col cavo, per le prove
     var codec = ""                                       // IM-TAP: "H.264" o "H.265", visto nel flusso
+    var pronto = false                                   // i goggles hanno risposto: si può accendere la O4 (Semaforo.swift)
     var byte = 0, persi = 0, ricevuti = 0, salti = 0     // totali dall'avvio dell'app
 }
 
@@ -32,6 +34,11 @@ final class Ricevitore {
     // riempiva quasi il vecchio limite di 400 KB e l'app non riusciva più a ripartire (dic 2026).
     static let maxAttesa = 0.4         // secondi
     static let maxArretrato = 6_000_000 // byte, solo per non riempire la memoria
+    // IM-TAP (G3, N3): il flusso non ha fotogrammi interi, quindi buttare anche un solo pezzo sporca l'immagine finché la O4
+    // non riparte (misurato il 24 dic 2026). Si decodifica tutto e si mostrano meno immagini (main.immagine) finché non si
+    // recupera. Il limite serve solo se il Mac non ce la fa proprio: meglio sporco che indietro di molti secondi.
+    static let maxAttesaTap = 5.0
+    static let maxArretratoTap = 48_000_000
 
     let ip: String, porta: UInt16
     var consuma: (([UInt8], Bool, Double) -> Void)?      // dati, "c'è stato un salto", ora di arrivo
@@ -48,11 +55,20 @@ final class Ricevitore {
     private var codecNoto = false
     private var flussoH265 = false     // IM-TAP: il flusso è H.265 (altrimenti H.264), visto dal primo SPS/VPS
     private var ricollegaOra = false
+    private var maxRitardo = 0.0
+    private var nascondi = 0.0         // fino a quando non mostrare le immagini (flusso che si ricostruisce a strisce)
+    func nascondiPer(_ s: Double) { coda.lock(); nascondi = adesso() + s; coda.unlock() }
+    var daNascondere: Bool { coda.lock(); defer { coda.unlock() }; return nascondi > adesso() }
+    /// Ritardo massimo della coda verso la decodifica dall'ultima lettura (s): solo per il registro.
+    func prendiMaxRitardo() -> Double { coda.lock(); defer { maxRitardo = 0; coda.unlock() }; return maxRitardo }
 
     /// IM-TAP: chiude la connessione e si ricollega subito. A ogni nuova connessione il tap manda un
     /// fotogramma chiave: serve per cominciare il file "originale" (RegNativo).
     func ricollega() { coda.lock(); ricollegaOra = true; coda.unlock() }
-    private func prendiRicollega() -> Bool { coda.lock(); defer { ricollegaOra = false; coda.unlock() }; return ricollegaOra }
+    /// Il prossimo pezzo in coda deve cominciare da un SPS/VPS (nuova connessione).
+    /// Il codec si riconosce da capo: se era lo stesso di prima la scritta restava vuota o "H.264" (21 dic 2026).
+    func ripartiDaSPS() { coda.lock(); cercaSPS = true; codecNoto = false; coda.unlock() }
+    func prendiRicollega() -> Bool { coda.lock(); defer { ricollegaOra = false; coda.unlock() }; return ricollegaOra }
 
     /// Decoder da usare: 0 = H.264 in software (liveview DJI), 1 = H.265 hardware, 2 = H.264 software con thread per slice.
     var modoDecoder: Int32 {
@@ -72,7 +88,18 @@ final class Ricevitore {
                 pezzi.removeAll(); cercaSPS = true
             }
             coda.unlock()
-            cambia { $0.via = newValue ? .imtap : .wifi; $0.stato = .senzaRete; $0.erroreUsb = "" }
+            cambia { $0.via = newValue ? .imtap : .wifi; $0.stato = .senzaRete; $0.erroreUsb = ""; $0.pronto = false }
+        }
+    }
+    /// Prova senza goggles (18 dic 2026): un video DVR (.mp4, H.264 o H.265) letto in ciclo al suo ritmo,
+    /// come se arrivasse da IM-TAP. nil = goggles.
+    private var _demo: URL?
+    var demo: URL? {
+        get { lucchetto.lock(); defer { lucchetto.unlock() }; return _demo }
+        set {
+            lucchetto.lock(); _demo = newValue; lucchetto.unlock()
+            if newValue != nil { imtap = true; cambia { $0.via = .demo; $0.stato = .attesa; $0.codec = ""; $0.erroreUsb = "" } }
+            coda.lock(); arretrato -= pezzi.reduce(0) { $0 + $1.0.count }; pezzi.removeAll(); cercaSPS = true; codecNoto = false; coda.unlock()
         }
     }
     private var _indirizzo = "127.0.0.1:5901"
@@ -84,7 +111,7 @@ final class Ricevitore {
     init(ip: String, porta: UInt16) { self.ip = ip; self.porta = porta }
 
     var statistiche: Statistiche { lucchetto.lock(); defer { lucchetto.unlock() }; return st }
-    private func cambia(_ f: (inout Statistiche) -> Void) { lucchetto.lock(); f(&st); lucchetto.unlock() }
+    func cambia(_ f: (inout Statistiche) -> Void) { lucchetto.lock(); f(&st); lucchetto.unlock() }
 
     func parti() {
         // Due thread: se la decodifica rallenta, le conferme ai goggles continuano.
@@ -156,22 +183,50 @@ final class Ricevitore {
         return i >= 0 ? Int(i) : nil
     }
 
-    private func metti(_ dati: [UInt8], _ t: Double) {
+    /// true = non buttare mai dati in coda (sorgente senza fotogrammi chiave ripetuti, es. Integra).
+    var maiSaltare = false
+
+    func metti(_ dati: [UInt8], _ t: Double) {
         coda.lock(); defer { coda.unlock() }
         let vecchio = t - (inLavoro ?? pezzi.first?.2 ?? t)
-        if (vecchio > Self.maxAttesa || arretrato > Self.maxArretrato) && !cercaSPS {
+        maxRitardo = max(maxRitardo, vecchio)
+        // Integra: il dump non ha altri fotogrammi chiave, quindi buttare dati rovina l'immagine finché non si ricollega.
+        let tap = hevcCoda
+        if (vecchio > (tap ? Self.maxAttesaTap : Self.maxAttesa) || arretrato > (tap ? Self.maxArretratoTap : Self.maxArretrato)) && !cercaSPS && !maiSaltare {
             arretrato -= pezzi.reduce(0) { $0 + $1.0.count }
             pezzi.removeAll()
-            cercaSPS = true
+            // IM-TAP: il decoder ha già i parametri; riparte subito e mostra dal prossimo fotogramma chiave.
+            if hevcCoda && codecNoto { salto = true } else { cercaSPS = true }
             cambia { $0.salti += 1 }
         }
         var d = dati
+        // Integra: cambiando risoluzione la O4 può passare da H.265 a H.264 (1080p100 → 4K, 21 dic 2026) e il dump nuovo
+        // arriva sulla stessa USB senza ricollegarsi. Se compaiono i parametri dell'altro codec si riparte da lì.
+        if maiSaltare && !cercaSPS && hevcCoda && codecNoto {
+            var h: Int32 = 0
+            let i = d.withUnsafeBufferPointer { iml_trova_flusso($0.baseAddress, Int32($0.count), &h) }
+            if i >= 0 && (h != 0) != flussoH265 {
+                arretrato -= pezzi.reduce(0) { $0 + $1.0.count }
+                pezzi.removeAll(); cercaSPS = true
+            }
+        }
         if cercaSPS {
-            if hevcCoda {      // IM-TAP: H.264 (flusso nativo del drone) o H.265, lo dice il flusso
-                var h: Int32 = 0
-                let i = d.withUnsafeBufferPointer { iml_trova_flusso($0.baseAddress, Int32($0.count), &h) }
-                guard i >= 0 else { return }
-                d = Array(d[Int(i)...])
+            if hevcCoda {
+                // IM-TAP: a ogni collegamento il tap manda prima un'immagine grigia in H.264 Baseline
+                // (SPS 67 42 …), poi il flusso del drone: H.264 High o H.265, secondo il tap (17 dic 2026
+                // li abbiamo visti tutti e due). Il grigio si salta; il codec lo dice il flusso del drone.
+                var h: Int32 = 0, da = 0, trovato = -1
+                d.withUnsafeBufferPointer { p in
+                    while da < p.count {
+                        let i = Int(iml_trova_flusso(p.baseAddress! + da, Int32(p.count - da), &h))
+                        if i < 0 { break }
+                        let s = da + i + (p[da + i + 2] == 1 ? 3 : 4)    // inizio del NAL
+                        if h == 0 && s + 1 < p.count && p[s + 1] == 66 { da = s + 2; continue }   // Baseline: il grigio
+                        trovato = da + i; break
+                    }
+                }
+                guard trovato >= 0 else { return }
+                d = Array(d[trovato...])
                 if flussoH265 != (h != 0) || !codecNoto {
                     flussoH265 = h != 0; codecNoto = true
                     let c = h != 0 ? "H.265" : "H.264"
@@ -225,6 +280,8 @@ final class Ricevitore {
     private let usb = iml_usb_new()
     private var usbAperto = false
     var senzaUsb = false
+    /// Auto: solo cavo. Il Wi-Fi dei goggles non si usa anche se il Mac ci è collegato (Ivan, 24 dic 2026).
+    var soloCavo = false
     var scartiUsb: Int { Int(iml_usb_scartati(usb)) }
 
     private func ricevi() {
@@ -294,11 +351,11 @@ final class Ricevitore {
                         cambia { $0.erroreUsb = e }
                     }
                 }
-                let c = usbAperto || inRete()
+                let c = usbAperto || (!soloCavo && inRete())
                 cambia { $0.via = usbAperto ? .usb : .wifi }
                 if c && !rete { rete = true; nuovaSessione(ora) }
                 rete = c
-                if !c { cambia { $0.stato = .senzaRete } }
+                if !c { cambia { $0.stato = .senzaRete; $0.pronto = false } }
             }
             if !rete { Thread.sleep(forTimeInterval: 0.2); continue }
 
@@ -324,6 +381,7 @@ final class Ricevitore {
                     guard Int(Self.u16(p, 0) & 0x7fff) == n, x == p[7],
                           p[6] == 0 || Self.u16(p, 2) == sessione || !risposto else { return }
                     if p[6] == 0 {
+                        if !risposto { cambia { $0.pronto = true } }
                         risposto = true
                     } else if p[6] == 2 && n > 0x14 {
                         let seq = Self.u16(p, 4) & 0xfff8       // bit bassi = ritrasmissione
@@ -367,13 +425,15 @@ final class Ricevitore {
         var buf = [UInt8](repeating: 0, count: 256 << 10)
         while true {
             guard imtap else { Thread.sleep(forTimeInterval: 0.3); continue }
+            if let u = demo { leggiDemo(u); continue }
             let a = imtapIndirizzo
+            if a.hasPrefix(SorgenteIntegra.indirizzo) { leggiIntegra(); continue }   // Integra: dump del decoder letto via adb
             let parti = a.split(separator: ":")
             let host = parti.first.map(String.init) ?? "127.0.0.1"
             let porta = parti.count > 1 ? UInt16(parti[1]) ?? 5901 : 5901
             let s = Self.collega(host, porta)
             if s < 0 {
-                cambia { $0.stato = .senzaRete; $0.erroreUsb = "IM-TAP: no stream on \(host):\(porta)" }
+                cambia { $0.stato = .senzaRete; $0.erroreUsb = "IM-TAP: no stream on \(host):\(porta)"; $0.pronto = false }
                 // goggles sul cavo: il flusso arriva attraverso adb (adb forward tcp:5901 tcp:5901)
                 if host.hasPrefix("127.") && adesso() - adbProvato > 5 { adbProvato = adesso(); Self.adbForward(porta) }
                 Thread.sleep(forTimeInterval: 1); continue
@@ -383,19 +443,32 @@ final class Ricevitore {
             coda.lock(); cercaSPS = true; coda.unlock()
             // I pezzi TCP vanno così come sono al decoder: è il parser di libavcodec (in C) a
             // ricomporre i fotogrammi. Tagliarli qui in Swift era troppo lento.
-            var ultimoDato = adesso(), datiQui = 0, chiesto = false
+            var ultimoDato = adesso(), datiQui = 0, chiesto = false, chiuso = false
             _ = prendiRicollega()
-            while imtap && imtapIndirizzo == a {
+            while imtap && imtapIndirizzo == a && demo == nil {
                 if prendiRicollega() { chiesto = true; break }
                 let n = recv(s, &buf, buf.count, 0)
                 let ora = adesso()
                 if n > 0 {
+                    // Appena ricollegati il flusso riparte a metà: i G3 non mandano fotogrammi interi e l'immagine si rifà a
+                    // strisce in ~1,3 s. Intanto non si mostrano i quadretti (visti da Ivan, 24 dic 2026).
+                    if datiQui == 0 && host.hasPrefix("127.") { nascondiPer(SorgenteIntegra.ricostruzione) }
                     metti(Array(buf[0..<n]), ora); ultimoDato = ora; datiQui += n
-                    cambia { $0.stato = .video; $0.byte += n; $0.ricevuti += 1 }
-                } else if n == 0 || (errno != EAGAIN && errno != EWOULDBLOCK) || ora - ultimoDato > 3 {
-                    break    // chiuso, errore o niente dati da 3 s: si ricollega
+                    cambia { $0.stato = .video; $0.pronto = true; $0.byte += n; $0.ricevuti += 1 }
+                } else if n == 0 || (errno != EAGAIN && errno != EWOULDBLOCK) || ora - ultimoDato > 20 {
+                    chiuso = ora - ultimoDato <= 20
+                    break    // chiuso, errore o niente dati da 20 s: si ricollega
+                } else if ora - ultimoDato > 3 && statistiche.stato == .video {
+                    // O4 spenta: si aspetta SENZA ricollegarsi. A ogni collegamento lo streamer dei G3 spegne e riaccende
+                    // la modalità video dei goggles (test_binder), e prima succedeva ogni 3,5 s. (24 dic 2026)
+                    cambia { $0.stato = .attesa }
+                } else if datiQui == 0 && ora - ultimoDato > 15 && !statistiche.pronto {
+                    // Lo streamer tiene aperto ma tace: con la O4 spenta non si accorge che il collegamento di prima
+                    // è finito e ci serve solo al primo fotogramma. Accendere la O4 è proprio quello che lo sblocca.
+                    cambia { $0.pronto = true }
                 }
             }
+            if chiuso { cambia { $0.pronto = false } }
             close(s)
             FileHandle.standardError.write((chiesto ? "IM-TAP: ricollego per un fotogramma chiave\n" : "IM-TAP: scollegato\n").data(using: .utf8)!)
             if chiesto { continue }
@@ -405,6 +478,69 @@ final class Ricevitore {
                 adbProvato = adesso(); Self.adbForward(porta, rifai: true)
             }
             Thread.sleep(forTimeInterval: 0.5)
+        }
+    }
+
+    /// Video DVR in ciclo: i campioni dell'mp4 (lunghezza + NAL) diventano Annex-B, con i parametri
+    /// (VPS/SPS/PPS) davanti a ogni fotogramma chiave, e vanno in coda al ritmo del file.
+    private func leggiDemo(_ u: URL) {
+        let asset = AVURLAsset(url: u)
+        func errore(_ e: String) {
+            cambia { $0.stato = .senzaRete; $0.erroreUsb = e }
+            while demo == u { Thread.sleep(forTimeInterval: 0.3) }
+        }
+        guard let tr = asset.tracks(withMediaType: .video).first,
+              let fd = tr.formatDescriptions.first.map({ $0 as! CMFormatDescription }) else { return errore("No video track in \(u.lastPathComponent)") }
+        let hevc = CMFormatDescriptionGetMediaSubType(fd) == kCMVideoCodecType_HEVC
+        guard hevc || CMFormatDescriptionGetMediaSubType(fd) == kCMVideoCodecType_H264 else { return errore("\(u.lastPathComponent) is not H.264 or H.265") }
+        let fps = tr.nominalFrameRate > 1 ? Double(tr.nominalFrameRate) : 30
+        var n = 0, lungo: Int32 = 4
+        func parametro(_ i: Int, _ p: UnsafeMutablePointer<UnsafePointer<UInt8>?>?, _ z: UnsafeMutablePointer<Int>?, _ c: UnsafeMutablePointer<Int>?, _ l: UnsafeMutablePointer<Int32>?) -> OSStatus {
+            hevc ? CMVideoFormatDescriptionGetHEVCParameterSetAtIndex(fd, parameterSetIndex: i, parameterSetPointerOut: p, parameterSetSizeOut: z, parameterSetCountOut: c, nalUnitHeaderLengthOut: l)
+                 : CMVideoFormatDescriptionGetH264ParameterSetAtIndex(fd, parameterSetIndex: i, parameterSetPointerOut: p, parameterSetSizeOut: z, parameterSetCountOut: c, nalUnitHeaderLengthOut: l)
+        }
+        _ = parametro(0, nil, nil, &n, &lungo)
+        var param: [UInt8] = []
+        for i in 0..<n {
+            var p: UnsafePointer<UInt8>?, z = 0
+            if parametro(i, &p, &z, nil, nil) == noErr, let p = p { param += [0, 0, 0, 1] + Array(UnsafeBufferPointer(start: p, count: z)) }
+        }
+        let L = Int(lungo)
+        FileHandle.standardError.write("DEMO: \(u.lastPathComponent) \(hevc ? "H.265" : "H.264") \(fps) fps\n".data(using: .utf8)!)
+        var prossimo = adesso()
+        while demo == u {
+            guard let r = try? AVAssetReader(asset: asset) else { return errore("Can't read \(u.lastPathComponent)") }
+            let o = AVAssetReaderTrackOutput(track: tr, outputSettings: nil)
+            o.alwaysCopiesSampleData = false
+            r.add(o)
+            guard r.startReading() else { return errore("Can't read \(u.lastPathComponent)") }
+            coda.lock(); cercaSPS = true; coda.unlock()          // a ogni giro si riparte da un fotogramma chiave
+            var primo = true, letti = 0
+            while demo == u, let sb = o.copyNextSampleBuffer() {
+                guard let bb = CMSampleBufferGetDataBuffer(sb) else { continue }
+                let tot = CMBlockBufferGetDataLength(bb)
+                var raw = [UInt8](repeating: 0, count: tot)
+                guard CMBlockBufferCopyDataBytes(bb, atOffset: 0, dataLength: tot, destination: &raw) == noErr else { continue }
+                let att = CMSampleBufferGetSampleAttachmentsArray(sb, createIfNecessary: false) as? [[CFString: Any]]
+                let chiave = !((att?.first?[kCMSampleAttachmentKey_NotSync] as? Bool) ?? false)
+                var au: [UInt8] = chiave || primo ? param : []
+                primo = false
+                var i = 0
+                while i + L <= tot {
+                    var k = 0
+                    for j in 0..<L { k = k << 8 | Int(raw[i + j]) }
+                    i += L
+                    guard k > 0, i + k <= tot else { break }
+                    au += [0, 0, 0, 1]; au += raw[i..<(i + k)]; i += k
+                }
+                metti(au, adesso()); letti += 1
+                cambia { $0.stato = .video; $0.byte += au.count; $0.ricevuti += 1 }
+                prossimo += 1 / fps
+                let attesa = prossimo - adesso()
+                if attesa > 0 { Thread.sleep(forTimeInterval: attesa) } else if attesa < -0.5 { prossimo = adesso() }
+            }
+            r.cancelReading()
+            if letti == 0 { return errore("No frames in \(u.lastPathComponent)") }
         }
     }
 
@@ -433,7 +569,7 @@ final class Ricevitore {
     }
 
     /// "adb forward tcp:P tcp:P" se adb è installato (Homebrew o Android SDK). Non cambia niente sui goggles.
-    private static func adbForward(_ porta: UInt16, rifai: Bool = false) {
+    static func adbForward(_ porta: UInt16, rifai: Bool = false) {
         let percorsi = ["/opt/homebrew/bin/adb", "/usr/local/bin/adb", NSHomeDirectory() + "/Library/Android/sdk/platform-tools/adb"]
         guard let adb = percorsi.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else { return }
         if rifai { esegui(adb, ["forward", "--remove", "tcp:\(porta)"]) }

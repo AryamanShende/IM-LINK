@@ -45,8 +45,10 @@ struct Impostazioni {
     var mostraUscita = false
     var hdmiSchermo = ""         // nome dello schermo esterno; vuoto = spento
     var hdmiUscita = true          // true: uscita elaborata; false: video grezzo
+    var auto = true                // true: la sorgente la sceglie SorgenteAuto dai goggles sul cavo. Mai Wi-Fi: quello si sceglie a mano
     var imtap = false              // true: video dal flusso H.265 di IM-TAP (TCP) invece del liveview DJI
     var imtapIndirizzo = "127.0.0.1:5901"
+    var integra = false            // con imtap = true: DJI Goggles Integra (IM-TAP, USB veloce o adb)
 
     private static let d = UserDefaults.standard
     static func carica() -> Impostazioni {
@@ -80,8 +82,10 @@ struct Impostazioni {
         if d.object(forKey: "lutForza") != nil { i.lutForza = d.double(forKey: "lutForza") }
         i.hdmiSchermo = d.string(forKey: "hdmiSchermo") ?? ""
         if d.object(forKey: "hdmiUscita") != nil { i.hdmiUscita = d.bool(forKey: "hdmiUscita") }
+        i.auto = d.bool(forKey: "auto")    // assente (vecchi utenti): false, tengono la loro scelta. Nuovi: default true (guard sopra)
         i.imtap = d.bool(forKey: "imtap")
         if let a = d.string(forKey: "imtapIndirizzo"), !a.isEmpty { i.imtapIndirizzo = a }
+        i.integra = d.bool(forKey: "integra")
         if i.campoLente < 90 { i.campoLente = 155 }
         return i
     }
@@ -100,6 +104,16 @@ struct Impostazioni {
         d.set(audio.musica, forKey: "musica"); d.set(audio.musicaVol, forKey: "musicaVol")
         d.set(lut, forKey: "lut"); d.set(lutForza, forKey: "lutForza")
         d.set(hdmiSchermo, forKey: "hdmiSchermo"); d.set(hdmiUscita, forKey: "hdmiUscita")
+        d.set(auto, forKey: "auto")
         d.set(imtap, forKey: "imtap"); d.set(imtapIndirizzo, forKey: "imtapIndirizzo")
+        d.set(integra, forKey: "integra")
+    }
+}
+
+extension Impostazioni {
+    /// Sorgente scelta da Auto (SorgenteAuto.swift). nil = ancora niente sul cavo: liveview DJI, che in Auto guarda solo il cavo.
+    mutating func applicaAuto(_ s: SorgenteAuto.Scelta?) {
+        imtap = s == .integra || s == .imtap
+        integra = s == .integra
     }
 }

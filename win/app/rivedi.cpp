@@ -40,8 +40,6 @@ void DecRivedi::azzera() { if (c_) avcodec_flush_buffers(c_); }
 
 // --- rallentatore
 
-double Rallenty::fattore(int fps) { return std::max(2.0, std::round(fps / 25.0)); }
-
 Rallenty::~Rallenty() {
     ferma_ = true;
     if (th_.joinable()) th_.join();
@@ -56,13 +54,17 @@ bool Rallenty::avvia(std::unique_ptr<CopiaReplay> c, double fattore) {
     attivo_ = true;
     th_ = std::thread([this, dec, fattore, c = std::shared_ptr<CopiaReplay>(std::move(c))] {
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
-        const double inizio = adesso();
-        const int64_t pts0 = c->pacchetti.front()->pts;
+        double inizio = adesso();
+        int64_t pts0 = INT64_MIN;
         int mostrate = 0;
         for (const AVPacket *p : c->pacchetti) {
             if (ferma_) break;
+            if (p->pts > c->aPts) break;
             AVFrame *f = dec->decodifica(p);
             if (!f) continue;
+            // dal fotogramma chiave fino all'inizio del tratto si decodifica soltanto
+            if (p->pts < c->daPts) { av_frame_free(&f); continue; }
+            if (pts0 == INT64_MIN) { pts0 = p->pts; inizio = adesso(); }
             // si vedono solo i fotogrammi che arrivano davvero: a 100 fps rallentato 4× sono 25 fps fluidi
             const double quando = inizio + double(p->pts - pts0) / c->fps * fattore;
             while (!ferma_ && adesso() < quando - 0.002) Sleep(DWORD(std::clamp((quando - adesso()) * 1000, 1.0, 20.0)));

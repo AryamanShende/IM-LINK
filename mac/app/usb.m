@@ -11,7 +11,9 @@
 #include <sys/time.h>
 
 #define VID 0x2CA3
-#define PID 0x0020
+#define PID 0x0020      // DJI "OTG Wired Connection to Computer"
+#define PID_HALO 0x0021 // stessa scheda RNDIS con la mod HALO (visto il 20 dic 2026, HALO 0.9.135)
+static int pidGoggles(int p) { return p == PID || p == PID_HALO; }
 #define CODA 4096
 
 static double ora(void) { return CFAbsoluteTimeGetCurrent(); }
@@ -57,17 +59,19 @@ int iml_usb_aperto(iml_usb *p) { IMLUsb *u = (__bridge IMLUsb *)p; return u->ape
 
 static CFMutableDictionaryRef cercaDispositivo(void) {
     CFMutableDictionaryRef d = IOServiceMatching("IOUSBHostDevice");
-    int v = VID, p = PID;
-    CFNumberRef nv = CFNumberCreate(NULL, kCFNumberIntType, &v), np = CFNumberCreate(NULL, kCFNumberIntType, &p);
-    CFDictionarySetValue(d, CFSTR("idVendor"), nv); CFDictionarySetValue(d, CFSTR("idProduct"), np);
-    CFRelease(nv); CFRelease(np);
+    // le regole USB di Apple non accettano idVendor da solo: prendo tutti i dispositivi e filtro io VID/PID (0020 o 0021)
     return d;
 }
 
+static int proprieta(io_service_t s, CFStringRef k);
+
 int iml_usb_presente(void) {
-    io_service_t s = IOServiceGetMatchingService(kIOMainPortDefault, cercaDispositivo());
-    if (s) { IOObjectRelease(s); return 1; }
-    return 0;
+    io_iterator_t it = 0;
+    if (IOServiceGetMatchingServices(kIOMainPortDefault, cercaDispositivo(), &it) != KERN_SUCCESS) return 0;
+    int trovato = 0; io_service_t s;
+    while ((s = IOIteratorNext(it))) { if (proprieta(s, CFSTR("idVendor")) == VID && pidGoggles(proprieta(s, CFSTR("idProduct")))) trovato = 1; IOObjectRelease(s); }
+    IOObjectRelease(it);
+    return trovato;
 }
 
 static int proprieta(io_service_t s, CFStringRef k) {
@@ -161,7 +165,7 @@ int iml_usb_apri(iml_usb *p) {
         if (IOServiceGetMatchingServices(kIOMainPortDefault, d, &it) != KERN_SUCCESS) { errore(u, @"Goggles USB non trovati", nil); return 0; }
         io_service_t sCtrl = 0, sDati = 0, s;
         while ((s = IOIteratorNext(it))) {
-            if (proprieta(s, CFSTR("idVendor")) != VID || proprieta(s, CFSTR("idProduct")) != PID) { IOObjectRelease(s); continue; }
+            if (proprieta(s, CFSTR("idVendor")) != VID || !pidGoggles(proprieta(s, CFSTR("idProduct")))) { IOObjectRelease(s); continue; }
             int cl = proprieta(s, CFSTR("bInterfaceClass")), sc = proprieta(s, CFSTR("bInterfaceSubClass")),
                 pr = proprieta(s, CFSTR("bInterfaceProtocol"));
             if (!sCtrl && ((cl == 0xE0 && sc == 1 && pr == 3) || (cl == 2 && sc == 2 && pr == 0xFF))) { sCtrl = s; continue; }

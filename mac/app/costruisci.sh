@@ -7,11 +7,21 @@ cd "$(dirname "$0")"
 # pubblica (--pubblica) ne riceve una nuova per aggiornamento. Ognuna: NOME (flag #if NOME) e il suo file.
 # Quando una esce, si toglie da qui e si tolgono i suoi #if.
 PRIVATE=()
+# Funzioni private spente anche nella build di Ivan (per ora): restano in PRIVATE, quindi pubblica.sh
+# le toglie comunque dal pubblico, ma non si compilano finché il NOME è qui. Per riaccenderle, togliere il NOME.
+# HALOUSB (sorgente G2 · HALO): spenta il 23 dic 2026, Ivan non ha i G2 e non li ha provati (fuorviante nel menu).
+# TCPLIBERO (voce "ANY · Other mod (TCP)"): spenta il 23 dic 2026, sorgente generica di prova non usata nel flusso normale (fuorviante nel menu).
+DISATTIVE=("HALOUSB" "TCPLIBERO")
 DMG=0; PUBBLICA=0
 for a in "$@"; do case "$a" in --dmg) DMG=1 ;; --pubblica) PUBBLICA=1 ;; esac; done
 EXTRA=(); FLAG=()
 if [ $PUBBLICA = 0 ]; then
-  for p in ${PRIVATE[@]+"${PRIVATE[@]}"}; do FLAG+=(-D "${p%%:*}"); EXTRA+=("${p#*:}"); done
+  for p in ${PRIVATE[@]+"${PRIVATE[@]}"}; do
+    nome="${p%%:*}"; spenta=0
+    for d in ${DISATTIVE[@]+"${DISATTIVE[@]}"}; do [ "$d" = "$nome" ] && spenta=1; done
+    [ $spenta = 1 ] && continue
+    FLAG+=(-D "$nome"); EXTRA+=("${p#*:}")
+  done
 fi
 # Versione: cambiala qui quando aggiungi funzioni. La build (data e ora) cambia da sola.
 # 0.1 video dal vivo · 0.2 registrazione e Syphon/OBS · 0.3 stabilizzazione, fisheye, formati,
@@ -23,7 +33,10 @@ fi
 # 0.12 IM-TAP: file "originale" copiato dal flusso del drone senza ricompressione (H.264/H.265, fino a 60 Mbit/s); velocità dei file misurata su 3 s uguali; testo di stato più largo
 # 0.6 LUT 3D, registrazione della finestra intera, pacchetto .dmg
 # 0.13 Slow-mo (tasto M, ultimi 10 s al rallentatore); stabilizzazione nuova (Instant: doppio esponenziale; Smooth: retta pesata con anticipo e larghezza scelta dal margine), niente correzione dello zoom
-VERSIONE=0.13
+# 0.14 sorgente INTEGRA (Goggles Integra con IM-TAP: USB veloce o adb), pubblica dal 21 dic 2026
+# 0.15 (in preparazione, privata) condivisione ai telefoni sulla stessa rete: QR nel pannello, video MJPEG nel browser; controllo aggiornamenti da GitHub (mac-vX.Y)
+# 0.14 Regia (W) e replay sulla striscia: durata 10/20/30/60 s, SAVE CLIP (Shift+S), slow-mo a punto e 4x, demo con un video DVR
+VERSIONE=0.14
 BUILD=$(date +%Y%m%d.%H%M)
 # FFmpeg ridotto: solo decodifica H.264 e H.265 (H.265 per IM-TAP), licenza LGPL (niente x264/x265 GPL di Homebrew).
 FFV=8.1.1
@@ -39,7 +52,8 @@ if [ ! -f "$FF/.hevc" ]; then
       --extra-cflags=-mmacosx-version-min=14.0 --extra-ldflags=-mmacosx-version-min=14.0 >/dev/null &&
     rm -rf "$FF" && make -j8 >/dev/null && make install >/dev/null && touch "$FF/.hevc" )
 fi
-APP="${APP:-../IM-LINK Mac.app}"
+# build.noindex: Spotlight non la elenca tra le applicazioni (Ivan vuole vedere solo quella in Applicazioni)
+APP="${APP:-../build.noindex/IM-LINK Mac.app}"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 
 clang -O2 -Wall -mmacosx-version-min=14.0 -I"$FF/include" -c decoder.c -o "$T/decoder.o"
@@ -59,7 +73,7 @@ clang -c -O2 -Wall -fobjc-arc -mmacosx-version-min=14.0 usb.m -o "$T/usb.o"
 # -Onone di proposito: con -O (Swift 5.8) il thread di decodifica restava fermo in attesa e
 # il video non partiva. Il lavoro pesante è in libavcodec e decoder.c, già ottimizzati.
 swiftc -Onone -target "$(uname -m)-apple-macos14.0" -import-objc-header ponte.h \
-  Rtmp.swift Audio.swift Diretta.swift Ricevitore.swift Registratore.swift RegNativo.swift Impostazioni.swift Uscita.swift Replay.swift Rallenty.swift RegFinestra.swift Pannello.swift Animazione.swift Apertura.swift SchermoEsterno.swift ${EXTRA[@]+"${EXTRA[@]}"} main.swift ${FLAG[@]+"${FLAG[@]}"} "$T"/*.o -L"$FF/lib" -lavcodec -lavutil -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
+  Rtmp.swift Audio.swift Diretta.swift Ricevitore.swift Registratore.swift RegNativo.swift Impostazioni.swift Uscita.swift Replay.swift Rallenty.swift Regia.swift RegFinestra.swift Pannello.swift UsbVeloce.swift SorgenteIntegra.swift SorgenteAuto.swift Semaforo.swift Fianco.swift Animazione.swift Apertura.swift SchermoEsterno.swift Condivisione.swift ${EXTRA[@]+"${EXTRA[@]}"} main.swift ${FLAG[@]+"${FLAG[@]}"} "$T"/*.o -L"$FF/lib" -lavcodec -lavutil -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
   -framework IOSurface -framework OpenGL -framework Metal -framework VideoToolbox -framework MetalKit -framework IOUSBHost -framework IOKit -o "$T/IM-LINK-Mac"
 
 mkdir "$T/i.iconset"

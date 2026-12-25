@@ -1,6 +1,7 @@
 // Vedi rete.h. Formati standard: RNDIS PACKET_MSG (44 byte di intestazione), Ethernet II,
 // ARP (RFC 826), IPv4 (RFC 791, con ricomposizione dei frammenti), UDP (RFC 768, checksum 0).
 #include "rete.h"
+#include <stdio.h>
 #include <string.h>
 
 #define RNDIS_PACKET_MSG 1u
@@ -91,7 +92,13 @@ static void ipv4(iml_rete *r, const uint8_t *ip, int n, void (*udp)(void *, cons
         if (r->fr_tot < 0 || r->fr_ricevuti < r->fr_tot) return;
         p = r->fr_buf; len = r->fr_tot; r->fr_tot = -1; r->fr_ricevuti = 0;
     }
-    if (len < 8 || r16be(p) != IML_PORTA_GOGGLES) { r->n_scarti++; return; }
+    // Come un socket UDP (e come Windows): conta la porta di arrivo, non quella da cui partono.
+    // Senza drone i goggles mandano la loro schermata (screensaver, menu) forse da un'altra porta.
+    if (len < 8 || r16be(p + 2) != IML_PORTA_NOSTRA) { r->n_scarti++; return; }
+    if (r16be(p) != IML_PORTA_GOGGLES && r16be(p) != r->altra_porta) {
+        r->altra_porta = r16be(p);
+        fprintf(stderr, "USB: pacchetti dalla porta %u dei goggles\n", r->altra_porta);
+    }
     int ul = r16be(p + 4);
     if (ul < 8 || ul > len) { r->n_scarti++; return; }
     r->n_udp++;

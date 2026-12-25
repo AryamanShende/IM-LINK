@@ -16,3 +16,15 @@ inline int velocitaDa(const std::deque<double> &d, int prima) {
         if (f >= g * 0.88 && f <= g * 1.1 && std::fabs(f - g) < dist) { dist = std::fabs(f - g); migliore = g; }
     return migliore;
 }
+
+/// Come velocitaDa, ma sceglie sempre la griglia più vicina (come Cadenza del Mac): per IM-TAP, il cui
+/// flusso H.265 va a ~30–40 fps irregolari e con velocitaDa (±10%) non trovava nessuna griglia.
+/// Serve almeno 1,5 s di arrivi e 15 fps.
+inline int velocitaVicina(const std::deque<double> &d, int prima) {
+    if (d.size() < 2 || d.back() - d.front() < 1.5) return prima;
+    const double f = double(d.size() - 1) / (d.back() - d.front());
+    if (f < 15) return prima;
+    int migliore = 24;
+    for (int g : { 25, 30, 50, 60, 100, 120 }) if (std::fabs(f - g) < std::fabs(f - migliore)) migliore = g;
+    return migliore;
+}

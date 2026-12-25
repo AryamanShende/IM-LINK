@@ -77,6 +77,9 @@ Impostazioni Impostazioni::carica() {
     i.imtap = num("imtap", 0) != 0;
     i.imtapIndirizzo = utf8(txt("imtapIndirizzo"));
     if (i.imtapIndirizzo.empty()) i.imtapIndirizzo = "auto";
+    i.integra = num("integra", 0) != 0;
+    i.tapAiuto = num("tapAiuto", 0) != 0;
+    i.autoUsb = num("auto", 0) != 0;     // assente (chi aveva già una scelta): la tiene. Chi installa nuovo parte da Auto
     i.servizio = int(limita(num("servizio", 0), 0, 3));
     i.kbit = int(num("kbit", 6000));
     if (i.kbit != 3000 && i.kbit != 4500 && i.kbit != 6000 && i.kbit != 9000) i.kbit = 6000;
@@ -85,6 +88,20 @@ Impostazioni Impostazioni::carica() {
     i.micVol = limita(num("micVol", 1), 0, 2);
     i.musica = txt("musica");
     i.musicaVol = limita(num("musicaVol", 0.3), 0, 1);
+    i.pannello = num("pannello", 0) != 0;
+    // sezioni come IM-LINK Mac dal 24 dic 2026: 0 Source, 1 Image, 2 Color, 3 Record, 4 Live, 5 Phones, 6 Output. Chi aveva le
+    // vecchie schede (0 Source, 1 Record, 2 Live, 3 Image, 4 Output) ritrova la stessa.
+    {
+        static const int daVecchia[5] = { 0, 3, 4, 1, 6 };
+        i.scheda = v.count("sezione") ? int(limita(num("sezione", 0), 0, 6)) : daVecchia[int(limita(num("scheda", 0), 0, 4))];
+    }
+    i.osd = num("osd", 1) != 0;
+    i.finestra = int(limita(num("finestra", 0), 0, 2));
+    i.regia = num("regia", 0) != 0;
+    i.replaySec = int(num("replaySec", 60));
+    if (i.replaySec != 10 && i.replaySec != 20 && i.replaySec != 30) i.replaySec = 60;
+    i.slowmoSec = std::round(limita(num("slowmoSec", 10), 2, 30));
+    i.slowmo4x = num("slowmo4x", 1) != 0;
     return i;
 }
 
@@ -101,8 +118,13 @@ void Impostazioni::salva() const {
     fprintf(f, "registra=%d\nreplay=%d\nmostraUscita=%d\n", registra, replay, mostraUscita);
     fprintf(f, "obs=%d\nhdmiSchermo=%s\nhdmiUscita=%d\n", obs, utf8(hdmiSchermo).c_str(), hdmiUscita);
     fprintf(f, "imtap=%d\nimtapIndirizzo=%s\n", imtap, imtapIndirizzo.c_str());
+    fprintf(f, "integra=%d\n", integra);
+    fprintf(f, "tapAiuto=%d\n", tapAiuto);
+    fprintf(f, "auto=%d\n", autoUsb);
     fprintf(f, "servizio=%d\nkbit=%d\nserverMio=%s\nmic=%s\nmicVol=%.2f\nmusica=%s\nmusicaVol=%.2f\n", servizio, kbit,
             utf8(serverMio).c_str(), utf8(mic).c_str(), micVol, utf8(musica).c_str(), musicaVol);
+    fprintf(f, "pannello=%d\nsezione=%d\nosd=%d\n", pannello, scheda, osd);
+    fprintf(f, "finestra=%d\nregia=%d\nreplaySec=%d\nslowmoSec=%g\nslowmo4x=%d\n", finestra, regia, replaySec, slowmoSec, slowmo4x);
     fclose(f);
     MoveFileExW((nome + L".tmp").c_str(), nome.c_str(), MOVEFILE_REPLACE_EXISTING);   // mai un file a metà
 }

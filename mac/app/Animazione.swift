@@ -6,6 +6,8 @@ final class Animazione: NSView {
     enum Modo { case cerca, wifi, cavo }       // cerca = nessun collegamento: mostra i due modi a turno
     static let largo = 440.0, alto = 170.0
     var modo = Modo.cerca
+    /// Goggles visti sul cavo: il nome prende il posto della scritta "Goggles".
+    var modello: String?
     private var timer: Timer?, inizio = 0.0
     private let giallo = NSColor(red: 0xfe / 255, green: 0xd4 / 255, blue: 0x01 / 255, alpha: 1)
 
@@ -52,7 +54,7 @@ final class Animazione: NSView {
         c.saveGState(); c.translateBy(x: 95 - 40 * (1 - entra), y: 88); goggles(c, t); c.restoreGState()
         c.saveGState(); c.translateBy(x: 345 + 40 * (1 - entra), y: 0); mac(c, t, video); c.restoreGState()
         let grigio = NSColor(white: 0.55, alpha: 1)
-        scritta("Goggles", 95, grigio); scritta("Mac", 345, grigio)
+        scritta(modello ?? "Goggles", 95, modello == nil ? grigio : .white); scritta("Mac", 345, grigio)
         c.setAlpha(entra * vis)
         if cavo { ilCavo(c, u) } else { wifi(c, u) }
         scritta(cavo ? "USB-C cable" : "Wi-Fi", 223, giallo)

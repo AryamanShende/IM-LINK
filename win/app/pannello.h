@@ -1,6 +1,9 @@
-// Pannello laterale come IM-LINK Mac (310 punti a destra): comandi, registrazione, diretta, OBS, stabilizzazione,
-// lente e inquadratura, colore, logo, secondo schermo. Disegnato con GDI in un'immagine che il thread del
-// disegno mette a schermo; i clic arrivano dalla finestra. Si usa solo dal thread della finestra.
+// Pannello impostazioni come IM-LINK Mac: a destra, largo 280 punti, si apre e si chiude con Tab. Dal 24 dic 2026, come
+// sul Mac (Fianco.swift), accanto c'è una colonna di icone sempre in vista (Source · Image · Color · Record · Live · Phones ·
+// Output):
+// ogni icona apre solo la sua sezione, ripremendola il pannello si chiude. I comandi (Rec, Replay,
+// Slow-mo, Live, Raw/Output) stanno nella barra sopra il video (main.cpp). Disegnato con GDI in un'immagine che il
+// thread del disegno mette a schermo; i clic arrivano dalla finestra. Si usa solo dal thread della finestra.
 #pragma once
 #include <windows.h>
 #include <string>
@@ -11,11 +14,22 @@
 class Pannello {
 public:
     enum Azione { nulla = 0, cambiate = 1, rec = 2, replay = 4, intero = 8, ridisegna = 16, vai = 32, chiave = 64,
-                  rallenty = 128,
+                  rallenty = 128, cartella = 4096, apriChiudi = 16384, telefoni = 32768,
     };
-    static int larghezza(int dpi) { return MulDiv(310, dpi, 96); }
+    static int larghezza(int dpi) { return MulDiv(280, dpi, 96); }
+    static int fianco(int dpi) { return MulDiv(62, dpi, 96); }      // colonna di icone (come Fianco.larghezza del Mac)
+    static constexpr int kSchede = 7;
+    static constexpr int kTelefoni = 5;          // sezione Phones
+    static const wchar_t *const *nomiSchede();
+    /// Suggerimento sotto il mouse (coordinate del pannello), nullptr se non c'è.
+    const wchar_t *aiuto(int x, int y) const;
     Impostazioni imp;
     bool registrando = false;
+    bool aperto = false;                         // pannello aperto (la colonna di icone c'è sempre)
+    // condivisione ai telefoni (Phones): stato da mostrare, lo aggiorna la finestra
+    bool telAcceso = false;
+    int telQuanti = 0;
+    std::string telIndirizzo, telErrore;
     int provaScorri = 0;                              // solo prove: scorrimento iniziale (px)
     bool rallentando = false;                    // per la scritta del pulsante
     int secondi = 0;
@@ -24,19 +38,29 @@ public:
     bool inDiretta = false, inOnda = false;      // diretta avviata / trasmette davvero
     std::wstring statoDiretta = L"Off";
     float livello = 0;                           // audio della diretta, 0…1
+    /// Sorgente scelta dalla barra dei menu (stesse voci del pannello).
+    bool cliccabile(int x, int y) const;
+    std::vector<std::wstring> sorgenti() const { return voci(kSorgente); }
+    int sorgente() const { return scelta(kSorgente); }
+    void scegliSorgente(HWND f, int k) { scegli(f, kSorgente, k); }
+    /// w comprende la colonna di icone; col pannello chiuso si disegna solo quella.
     Cartello disegna(int w, int h, int dpi);
     /// Mouse nelle coordinate del pannello. ruota: scatti della rotella (WM_MOUSEWHEEL). Ritorna Azione.
     int mouse(HWND f, UINT msg, int x, int y, int ruota = 0);
+    void lasciaMouse() { preso_ = -1; }          // Windows ha tolto il mouse alla finestra (WM_CAPTURECHANGED)
+    /// Mouse sopra la colonna di icone (coordinate del pannello; fuori = negative): true se va ridisegnata.
+    bool passa(int x, int y);
 
 private:
     enum Id {
         kRec, kSalva, kRaw, kOut, kIntero, kRegistra, kReplay, kStab, kIntensita, kFish, kCampo, kZoom, kFormato,
         kInquadra, kLum, kCon, kSat, kAzzera, kLut, kLutForza, kLogo, kAngolo, kLogoImg, kLogoDim, kObs, kHdmi,
         kHdmiSorgente, kVai, kSorgente, kTapIndirizzo, kServizio, kChiave, kQualita, kMic, kMicVol, kMusica, kMusicaVol,
-        kRallenty, kLogoScegli,
+        kRallenty, kLogoScegli, kFinestra, kCartella, kSupporto, kCondividi, kCentra,
+        kPrendiAdb, kZipAdb, kPrendiDriver, kGuida, kRegistroApp, kTapAiuto,
     };
-    enum Tipo { pulsante, casella, tendina, cursore };
-    struct Zona { Id id; Tipo tipo; RECT r; bool attivo; };
+    enum Tipo { pulsante, casella, tendina, cursore, testo };   // testo: solo per il suggerimento
+    struct Zona { Id id; Tipo tipo; RECT r; bool attivo; const wchar_t *aiuto; };
     bool attivo(Id id) const;
     double valore(Id id, double &min, double &max) const;
     void metti(Id id, double v);
@@ -47,6 +71,8 @@ private:
     std::wstring scegliFile(HWND f, int tipo);   // 0 LUT, 1 immagine, 2 audio
 
     std::vector<Zona> zone_;
-    int scorri_ = 0, alto_ = 0, h_ = 0, dpi_ = 96;
+    int scorri_ = 0, alto_ = 0, h_ = 0, dpi_ = 96, altoSchede_ = 0, wContenuto_ = 0;
+    RECT schede_[kSchede] = {};
     int preso_ = -1;                             // cursore che si sta trascinando
+    int sopra_ = -1;                             // icona della colonna sotto il mouse
 };

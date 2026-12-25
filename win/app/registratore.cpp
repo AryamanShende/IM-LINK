@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <memory>
 #include <vector>
 #include "avvisi.h"
 #include "cadenza.h"
@@ -17,7 +18,6 @@ extern "C" {
 
 namespace {
 
-constexpr double kReplay = 30;          // secondi tenuti in memoria (~75 MB a 20 Mbit/s)
 constexpr size_t kMaxCoda = 8;          // immagini in attesa del codificatore: oltre si scartano le più vecchie
 /// Cartella Video\IM-LINK Win, creata se manca. Il percorso in UTF-8 per FFmpeg.
 std::string cartella() {
@@ -102,19 +102,46 @@ CopiaReplay::~CopiaReplay() {
 }
 
 bool Registratore::ultimi(double secondi, CopiaReplay &c) {
+    if (!tratto(secondi, secondi, c)) return false;
+    c.daPts = INT64_MIN; c.aPts = INT64_MAX;         // si mostra tutto, anche dal fotogramma chiave prima
+    return true;
+}
+
+bool Registratore::tratto(double fa, double lungo, CopiaReplay &c) {
     std::lock_guard<std::mutex> l(mr_);
     if (replay_.size() < 2 || !par_ || fpsRep_ <= 0) return false;
-    const int64_t da = replay_.back()->pts - llround(secondi * fpsRep_);
+    const int64_t da = replay_.back()->pts - llround(fa * fpsRep_), a = da + llround(lungo * fpsRep_);
     size_t k = 0;                                   // fotogramma chiave più recente prima di "da"
     for (size_t i = 0; i < replay_.size(); i++) {
         if (replay_[i]->pts > da) break;
         if (replay_[i]->flags & AV_PKT_FLAG_KEY) k = i;
     }
-    for (size_t i = k; i < replay_.size(); i++) c.pacchetti.push_back(av_packet_clone(replay_[i]));
+    for (size_t i = k; i < replay_.size() && replay_[i]->pts <= a; i++) c.pacchetti.push_back(av_packet_clone(replay_[i]));
     c.par = avcodec_parameters_alloc();
     if (c.par) avcodec_parameters_copy(c.par, par_);
     c.fps = fpsRep_;
+    c.daPts = da; c.aPts = a;
     return !c.pacchetti.empty() && c.par;
+}
+
+void Registratore::salvaTratto(double fa, double lungo, const char *prefisso) {
+    // si scrive in un altro thread, con una copia dei pacchetti: la codifica non si ferma
+    auto c = std::make_shared<CopiaReplay>();
+    if (!tratto(fa, lungo, *c) || c->pacchetti.size() < 2) { avviso(L"No video for the replay yet"); return; }
+    const std::string nome = nomeFile(prefisso);
+    const bool clip = std::string(prefisso) == "clip";
+    std::thread([c, nome, clip] {
+        AVCodecContext *par = avcodec_alloc_context3(nullptr);
+        bool ok = par && avcodec_parameters_to_context(par, c->par) >= 0;
+        if (ok) par->time_base = { 1, c->fps };
+        Mp4 r;
+        if (ok) ok = r.apri(nome, par, false);
+        for (AVPacket *p : c->pacchetti) if (ok) ok = r.scrivi(p);
+        r.chiudi();
+        avcodec_free_context(&par);
+        avviso(ok ? (clip ? L"Clip saved: " : L"Replay saved: ") + soloNome(nome)
+                  : L"Cannot save the replay in Videos › IM-LINK Win");
+    }).detach();
 }
 
 void Registratore::parti() {
@@ -137,7 +164,6 @@ void Registratore::immagine(const AVFrame *f, double t) {
 }
 
 void Registratore::registra(bool si, bool parla) { if (si) parla_ = parla; vuoleRegistrare_ = si; cv_.notify_one(); }
-void Registratore::salvaReplay() { vuoleReplay_ = true; cv_.notify_one(); }
 
 Registratore::Stato Registratore::stato() {
     std::lock_guard<std::mutex> l(m_);
@@ -258,13 +284,13 @@ void Registratore::lavora() {
                         avviso(L"Recording stopped: the disk may be full");
                     }
                     if (file.oc) { std::lock_guard<std::mutex> l(m_); st_.secondi = adesso() - inizioReg; }
-                    // replay: si tiene dal fotogramma chiave più recente che sta oltre i 30 s
+                    // replay: si tiene dal fotogramma chiave più recente che sta oltre il minuto
                     std::lock_guard<std::mutex> lr(mr_);
                     if (replayAcceso_ && (chiave || !replay_.empty())) replay_.push_back(av_packet_clone(pkt));
                     for (;;) {
                         size_t k = 1;
                         while (k < replay_.size() && !(replay_[k]->flags & AV_PKT_FLAG_KEY)) k++;
-                        if (k >= replay_.size() || replay_.back()->pts - replay_[k]->pts < llround(kReplay * fps)) break;
+                        if (k >= replay_.size() || replay_.back()->pts - replay_[k]->pts < llround(Registratore::kMemoria * fps)) break;
                         for (size_t i = 0; i < k; i++) av_packet_free(&replay_[i]);
                         replay_.erase(replay_.begin(), replay_.begin() + ptrdiff_t(k));
                     }
@@ -276,45 +302,14 @@ void Registratore::lavora() {
         if (!vuoleRegistrare_ && file.oc) chiudiFile(true);
         if (!serve() && enc) { chiudiCodifica(); senzaCodifica = false; }   // niente da fare: la scheda video riposa
         double secReplay = 0;
-        bool vuoto;
         {
             std::lock_guard<std::mutex> lr(mr_);
             if (!replayAcceso_ && !replay_.empty()) { for (AVPacket *p : replay_) av_packet_free(&p); replay_.clear(); }
             secReplay = replay_.size() > 1 ? double(replay_.back()->pts - replay_.front()->pts) / fps : 0;
-            vuoto = replay_.empty();
         }
         {
             std::lock_guard<std::mutex> l(m_);
             st_.replay = secReplay;
-        }
-        if (vuoleReplay_.exchange(false)) {
-            if (vuoto || !enc) {
-                avviso(L"No video for the replay yet");
-            } else {
-                // si scrive in un altro thread, con una copia dei pacchetti: la codifica non si ferma
-                auto *copia = new std::vector<AVPacket *>;
-                {
-                    std::lock_guard<std::mutex> lr(mr_);
-                    for (AVPacket *p : replay_) copia->push_back(av_packet_clone(p));
-                }
-                AVCodecContext *par = avcodec_alloc_context3(nullptr);
-                AVCodecParameters *cp = avcodec_parameters_alloc();
-                avcodec_parameters_from_context(cp, enc);
-                avcodec_parameters_to_context(par, cp);
-                avcodec_parameters_free(&cp);
-                par->time_base = { 1, fps };
-                const std::string nome = nomeFile("replay");
-                std::thread([copia, par, nome] {
-                    Mp4 r;
-                    bool ok = r.apri(nome, par, false);
-                    for (AVPacket *p : *copia) { if (ok) ok = r.scrivi(p); av_packet_free(&p); }
-                    r.chiudi();
-                    delete copia;
-                    AVCodecContext *x = par;
-                    avcodec_free_context(&x);
-                    avviso(ok ? L"Replay saved: " + soloNome(nome) : L"Cannot save the replay in Videos › IM-LINK Win");
-                }).detach();
-            }
         }
     }
     chiudiFile(false);

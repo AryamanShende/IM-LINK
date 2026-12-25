@@ -15,6 +15,7 @@ typedef struct {
     int suo_noto;
     uint16_t ip_id;
     // ricomposizione dei frammenti IP (uno alla volta: i goggles mandano in ordine)
+    uint16_t altra_porta;     // ultima porta di partenza diversa da 9003 (solo per il registro)
     uint16_t fr_id; int fr_tot, fr_ricevuti; uint8_t fr_buf[65536];
     // contatori per le prove
     int n_eth, n_arp, n_udp, n_scarti;

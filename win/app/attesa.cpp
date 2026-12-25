@@ -232,7 +232,7 @@ void scritta(Graphics &g, const Matrix &m, double k, const wchar_t *s, double x,
     g.DrawString(s, -1, &f, a, &sf, &b);
 }
 
-void scena(Graphics &g, double sx, double sy, double sw, Modo modo, double t, double A, const FontFamily &fam) {
+void scena(Graphics &g, double sx, double sy, double sw, Modo modo, double t, double A, const FontFamily &fam, const std::wstring &modello) {
     const double k = sw / kLargo;
     Matrix m(REAL(k), 0, 0, REAL(-k), REAL(sx), REAL(sy + kAlto * k));  // y del Mac verso l'alto
     const double entra = dolce(t, 0, 0.9), ciclo = 5, tl = std::max(0.0, t - 0.7);
@@ -257,10 +257,43 @@ void scena(Graphics &g, double sx, double sy, double sw, Modo modo, double t, do
     if (cavo) ilCavo(q, u); else wifi(q, u);
     g.Restore(st);
     Pennello d{ g, A * entra };
-    scritta(g, m, k, L"Goggles", 95, d.col(0.55), fam);
+    scritta(g, m, k, modello.empty() ? L"Goggles" : modello.c_str(), 95, modello.empty() ? d.col(0.55) : d.col(1), fam);
     scritta(g, m, k, L"PC", 345, d.col(0.55), fam);
     d.A = A * entra * vis;
     scritta(g, m, k, cavo ? L"USB-C cable" : L"Wi-Fi", 223, d.col(kG[0], kG[1], kG[2], 1), fam);
+}
+
+/// Semaforo come Semaforo.swift del Mac: capsula scura con bordo sottile del colore della luce, una luce sola con
+/// un alone e la scritta. (x, y) = angolo in alto a sinistra della capsula, senza alone.
+const double kCapsula = 46, kPunto = 12, kSpazio = 13, kBordoC = 24;
+Color coloreLuce(int luce, BYTE a) {
+    return luce == 1 ? Color(a, 255, 82, 74) : luce == 2 ? Color(a, 0xfe, 0xd4, 0x01) : Color(a, 56, 219, 115);
+}
+void semaforo(Graphics &g, double x, double y, double w, double k, int luce, const std::wstring &t, const Font &f, double A) {
+    const double h = kCapsula * k, r = h / 2;
+    GraphicsPath forma;
+    forma.AddArc(REAL(x), REAL(y), REAL(h), REAL(h), 90, 180);
+    forma.AddArc(REAL(x + w - h), REAL(y), REAL(h), REAL(h), 270, 180);
+    forma.CloseFigure();
+    SolidBrush fondo(Color(BYTE(255 * A), 23, 23, 23));
+    g.FillPath(&fondo, &forma);
+    SolidBrush tinta(coloreLuce(luce, BYTE(255 * 0.07 * A)));
+    g.FillPath(&tinta, &forma);
+    Pen bordo(coloreLuce(luce, BYTE(255 * 0.55 * A)), REAL(1 * k));
+    g.DrawPath(&bordo, &forma);
+    // alone: cerchi sempre più piccoli e meno trasparenti (come l'ombra sfumata di 12 px del Mac)
+    const double cx = x + kBordoC * k + kPunto * k / 2, cy = y + r;
+    for (int i = 10; i >= 1; i--) {
+        const double rr = kPunto * k / 2 + i * 1.2 * k;
+        SolidBrush al(coloreLuce(luce, BYTE(255 * A * 0.09 * (1 - i / 11.0))));
+        g.FillEllipse(&al, REAL(cx - rr), REAL(cy - rr), REAL(2 * rr), REAL(2 * rr));
+    }
+    SolidBrush punto(coloreLuce(luce, BYTE(255 * A)));
+    g.FillEllipse(&punto, REAL(cx - kPunto * k / 2), REAL(cy - kPunto * k / 2), REAL(kPunto * k), REAL(kPunto * k));
+    RectF m;
+    g.MeasureString(t.c_str(), -1, &f, PointF(0, 0), &m);
+    SolidBrush bianco(Color(BYTE(255 * A), 245, 245, 245));
+    g.DrawString(t.c_str(), -1, &f, PointF(REAL(x + (kBordoC + kPunto + kSpazio) * k), REAL(cy - m.Height / 2)), &bianco);
 }
 
 /// Logo tondo nel cerchio (x, y, r), bordi lisciati.
@@ -360,7 +393,7 @@ Cartello disegna(int w, int h, int dpi, const Testi &tx, Modo modo, double tScen
     const double basso = 34 * k;                                        // riga dei tasti in fondo
     const double logo = 90 * k;
     const double hNome = misura(g, L"IM-LINK Win", fNome).Height;
-    const wchar_t *ver = L"version " IML_VERSIONE_W;
+    const wchar_t *ver = L"version " IML_VERSIONE_W L" \u00B7 build " IML_BUILD_W;
     const double hVer = misura(g, ver, fVer).Height;
     double sw = std::min({ 0.46 * w, 0.9 * w, 0.34 * h * kLargo / kAlto });
     const double sh = sw * kAlto / kLargo;
@@ -371,14 +404,19 @@ Cartello disegna(int w, int h, int dpi, const Testi &tx, Modo modo, double tScen
     centro.SetAlignment(StringAlignmentCenter);
     g.MeasureString(tx.aiuto.c_str(), -1, &fAiuto, RectF(0, 0, REAL(std::max(10.0, la)), 10000), &centro, &rAiuto);
     const double hAiuto = tx.aiuto.empty() ? 0 : rAiuto.Height;
-    const double tot = logo + 10 * k + hNome + 2 * k + hVer + 20 * k + sh + 20 * k + hTit + 10 * k + hAiuto;
+    // semaforo tra il disegno e il titolo (Mac: 20 px dopo il disegno, 18 dopo il semaforo; l'alone di 9 px è dentro)
+    Font fLuce(&normale, REAL(18 * k), FontStyleRegular, UnitPixel);
+    const bool luce = tx.luce > 0 && !tx.luceTesto.empty();
+    const double hLuce = luce ? (kCapsula + 18) * k + 18 * k : 0;
+    const double tot = logo + 10 * k + hNome + 2 * k + hVer + 20 * k + sh + 20 * k + hLuce + hTit + 10 * k + hAiuto;
     double y = std::max(8 * k, (h - basso - tot) / 2);
     const double cx = w / 2.0;
     const double yLogo = y + logo / 2;
     const double yNome = y + logo + 10 * k;
     const double yVer = yNome + hNome + 2 * k;
     const double yScena = yVer + hVer + 20 * k;
-    const double yTit = yScena + sh + 20 * k;
+    const double yLuce = yScena + sh + 20 * k + 9 * k;
+    const double yTit = yScena + sh + 20 * k + hLuce;
     const double yAiuto = yTit + hTit + 10 * k;
 
     const bool apertura = tAp >= 0 && tAp < kApertura;
@@ -406,7 +444,11 @@ Cartello disegna(int w, int h, int dpi, const Testi &tx, Modo modo, double tScen
         const BYTE a = BYTE(255 * resto);
         const SizeF lv = misura(g, ver, fVer);
         testoA(g, ver, fVer, cx - lv.Width / 2, yVer, Color(a, 128, 128, 128));
-        if (sh > 20 * k) scena(g, cx - sw / 2, yScena, sw, modo, tScena, resto, normale);
+        if (sh > 20 * k) scena(g, cx - sw / 2, yScena, sw, modo, tScena, resto, normale, tx.modello);
+        if (luce) {
+            const double lw = misura(g, tx.luceTesto.c_str(), fLuce).Width + (kPunto + kSpazio + 2 * kBordoC) * k;
+            semaforo(g, cx - lw / 2, yLuce, lw, k, tx.luce, tx.luceTesto, fLuce, resto);
+        }
         const SizeF lt = misura(g, tx.titolo.c_str(), fTitolo);
         testoA(g, tx.titolo.c_str(), fTitolo, cx - lt.Width / 2, yTit,
                Color(a, GetRValue(tx.colore), GetGValue(tx.colore), GetBValue(tx.colore)));

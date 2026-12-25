@@ -27,6 +27,11 @@ struct Impostazioni {
     // sorgente video: liveview DJI oppure IM-TAP (flusso H.264/H.265 su TCP dai goggles con IM-TAP)
     bool imtap = false;
     std::string imtapIndirizzo = "auto";   // "auto" (cavo, Wi-Fi dei goggles, adb) o "HOST:PORTA"
+    bool tapAiuto = false;          // G3 · IM-TAP: avvia da qui il watchdog IM-TAP già installato sul PC (spento di serie)
+    bool integra = false;            // con imtap: DJI Goggles Integra con IM-TAP (USB veloce o dump letto via adb)
+    bool autoUsb = true;             // "Auto (USB)": la sorgente la sceglie l'app dai goggles sul cavo. Mai Wi-Fi (come il Mac)
+    /// Sorgente scelta da Auto (kAuto* di ricevitore.h); -1 = ancora niente sul cavo: liveview DJI, solo sul cavo.
+    void applicaAuto(int s) { imtap = s == 1 || s == 2; integra = s == 2; }
     // diretta (la chiave NON è qui: sta nel Gestione credenziali di Windows)
     int servizio = 0;                // 0 YouTube, 1 Twitch, 2 Facebook, 3 Custom
     int kbit = 6000;                 // 3000, 4500, 6000, 9000
@@ -34,6 +39,18 @@ struct Impostazioni {
     std::wstring mic;                // identificativo del microfono; vuoto = spento
     double micVol = 1, musicaVol = 0.3;
     std::wstring musica;             // file audio; vuoto = spenta
+    // finestra (come il Mac dal 16 dic 2026): pannello a schede aperto o chiuso, scheda scelta, OSD sopra il video
+    bool pannello = false;
+    int scheda = 0;                  // sezione: 0 Source, 1 Image, 2 Color, 3 Record, 4 Live, 5 Phones, 6 Output
+    bool osd = true;
+    // vista Regia (come il Mac): 0 = OSD e Regia (W cambia), 1 = solo OSD, 2 = solo Regia; regia = ora in Regia
+    int finestra = 0;
+    bool regia = false;
+    // replay e slow-mo (striscia della Regia): secondi salvati con S (10/20/30/60), durata dello slow-mo (2–30 s),
+    // a 100 fps 4× invece di 2×
+    int replaySec = 60;
+    double slowmoSec = 10;
+    bool slowmo4x = true;
 
     static Impostazioni carica();
     void salva() const;

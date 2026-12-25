@@ -1,5 +1,6 @@
 // Rivedere gli ultimi secondi dalla memoria del replay (pacchetti già compressi), come IM-LINK Mac:
-// - Rallenty (tasto M, Rallenty.swift): gli ultimi 10 s più lenti, fattore = fps / 25 (almeno 2×);
+// - Rallenty (tasto M, Rallenty.swift): gli ultimi secondi (2–30, scelti sulla striscia della Regia) più lenti,
+//   o un tratto scelto sulla striscia; 2× a 50/60 fps, a 100 fps 2× o 4× (scelta sulla striscia);
 // Le immagini (YUV 4:2:0, misura dell'uscita) vanno a schermo, HDMI, OBS, diretta e registrazione dell'uscita;
 // il dal vivo intanto continua a riempire il replay. Decodifica con libavcodec, in un thread proprio.
 #pragma once
@@ -31,8 +32,8 @@ private:
 
 class Rallenty {
 public:
-    static constexpr double kSecondi = 10;
-    static double fattore(int fps);
+    /// Quante volte più lento (come il Mac, 18 dic 2026): sotto i 90 fps sempre 2×; a 100 fps 4× o 2× (quattro).
+    static double fattore(int fps, bool quattro) { return fps >= 90 && quattro ? 4 : 2; }
     std::function<void(const AVFrame *)> mostra;                 // dal thread del rallentatore
     std::function<void(int mostrate, double secondi)> fine;      // dal thread del rallentatore
     bool avvia(std::unique_ptr<CopiaReplay> c, double fattore);  // false: niente da decodificare

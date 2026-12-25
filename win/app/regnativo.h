@@ -1,7 +1,6 @@
-// IM-TAP: il file "originale" è il flusso del drone copiato così com'è (H.264 o H.265, fino a 60 Mbit/s)
+// IM-TAP: il file "originale" è il flusso del drone copiato così com'è (H.265, fino a 60 Mbit/s)
 // dentro un MP4, come mac/app/RegNativo.swift. Niente ricompressione: qualità identica al drone e PC a riposo.
-// Un file deve cominciare da un fotogramma chiave. Nel flusso del tap ne arrivano quasi mai, ma il tap ne
-// manda uno a ogni nuova connessione: se manca, l'app si ricollega (main.cpp).
+// Un file deve cominciare da un fotogramma chiave: nel flusso H.265 ne arrivano da soli (~ogni 0,6 s).
 // L'immagine grigia che il tap manda per prima (un solo NAL da ~2,4 MB) non vale come inizio.
 #pragma once
 #include <atomic>

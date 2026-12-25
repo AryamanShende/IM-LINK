@@ -10,7 +10,8 @@ typedef struct iml_decoder iml_decoder;
 iml_decoder *iml_decoder_new(iml_frame_cb cb, void *ctx);
 void iml_decoder_feed(iml_decoder *d, const uint8_t *data, int len);
 void iml_decoder_reset(iml_decoder *d);   // dopo un salto: riparte dal prossimo SPS
-/// 0 = H.264 in software (liveview DJI), 1 = H.265 hardware, 2 = H.264 software con thread per slice (IM-TAP).
+/// 0 = H.264 in software (liveview DJI), 1 = H.265 software con 2 thread per immagine (IM-TAP),
+/// 2 = H.264 software con thread per slice. In H.265 dopo un reset le immagini escono dal primo IRAP.
 /// Da chiamare dal thread di decodifica.
 int iml_decoder_set_hevc(iml_decoder *d, int modo);
 /// Posizione del primo SPS (H.264) o VPS (H.265), start code compreso; -1 se manca.

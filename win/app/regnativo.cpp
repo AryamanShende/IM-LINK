@@ -143,7 +143,7 @@ void RegNativo::lavora() {
         if (!presa) continue;
         arrivi.push_back(v.t);
         while (arrivi.size() > 2 && arrivi.back() - arrivi.front() > 2) arrivi.pop_front();
-        fps = velocitaDa(arrivi, fps);
+        fps = velocitaVicina(arrivi, fps);
         // Dopo un ricollegamento il tap manda l'immagine grigia e, ~1 s dopo, un fotogramma chiave vero:
         // in mezzo ci sono immagini costruite sul grigio. Nel file non le metto: resta una pausa.
         if (v.grigio) { salta = true; continue; }

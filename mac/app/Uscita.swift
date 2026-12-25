@@ -512,6 +512,16 @@ final class Uscita {
         if abs(r.x) > 0.4 || abs(r.y) > 0.4 || abs(r.a) > 0.35 || abs(r.s) > 0.2 { return nil }
         return r
     }
+    /// Come `moto`, ma su un buffer di grigio già compattato (un byte per pixel, riga = `larghezza` byte).
+    /// Serve a Trick dal vivo: il grigio si estrae subito (col pixel buffer ancora valido) e si misura dopo,
+    /// in sottofondo, su una copia nostra: così non si legge mai un buffer del pool già riciclato.
+    static func moto(grigio g: UnsafePointer<UInt8>, _ st: OpaquePointer?, larghezza: Int) -> Moto? {
+        var m = iml_moto()
+        guard iml_stab_misura(st, g, Int32(larghezza), 1, &m) != 0 else { return nil }
+        let r = Moto(x: m.x * segni.x, y: m.y * segni.y, a: m.a * segni.a, s: m.s * segni.s)
+        if abs(r.x) > 0.4 || abs(r.y) > 0.4 || abs(r.a) > 0.35 || abs(r.s) > 0.2 { return nil }
+        return r
+    }
     static var segni = Moto(x: 1, y: 1, a: 1, s: 1)
 
     /// Prova dei segni: sposta l'immagine di una quantità nota e guarda cosa misura lo stimatore.

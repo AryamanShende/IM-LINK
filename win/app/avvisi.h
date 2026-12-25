@@ -21,6 +21,12 @@ inline void avviso(const std::wstring &t, double secondi = 4) {
     avvisi::fino() = adesso() + secondi;
 }
 
+/// Toglie il messaggio prima del tempo, se a video c'è ancora proprio quello.
+inline void togliAvviso(const std::wstring &t) {
+    std::lock_guard<std::mutex> l(avvisi::m());
+    if (avvisi::testo() == t) avvisi::fino() = 0;
+}
+
 inline std::wstring avvisoAttuale() {
     std::lock_guard<std::mutex> l(avvisi::m());
     return adesso() < avvisi::fino() ? avvisi::testo() : std::wstring();
