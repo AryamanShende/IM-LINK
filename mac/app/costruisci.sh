@@ -14,9 +14,13 @@ PRIVATE=()
 # LICENZA (verifica chiave Gumroad per il Pro): compilata SOLO con --pro, così la build di rilascio Pro ha il
 # controllo chiave mentre la build giornaliera di Ivan (./costruisci.sh) e la Lite (--pubblica) ne restano libere.
 DISATTIVE=("HALOUSB" "TCPLIBERO")
-DMG=0; PUBBLICA=0; PRO=0
-for a in "$@"; do case "$a" in --dmg) DMG=1 ;; --pubblica) PUBBLICA=1 ;; --pro) PRO=1 ;; esac; done
+DMG=0; PUBBLICA=0; PRO=0; MIO=0
+for a in "$@"; do case "$a" in --dmg) DMG=1 ;; --pubblica) PUBBLICA=1 ;; --pro) PRO=1 ;; --mio) MIO=1 ;; esac; done
 [ $PRO = 0 ] && DISATTIVE+=("LICENZA")
+# --mio: build personale di Ivan (completa, senza gate licenza), nome e icona diversi per riconoscerla tra Lite/Pro.
+NOMEAPP="IM-LINK Mac"; ICONA=app.png; BUNDLEID="it.imfpv.imlink"
+[ $PRO = 1 ] && ICONA=app-pro.png   # Pro: icona rossa (Lite resta gialla flat, Studio verde)
+[ $MIO = 1 ] && { NOMEAPP="IM-LINK Studio"; ICONA=app-mio.png; BUNDLEID="it.imfpv.imlink.studio"; }
 EXTRA=(); FLAG=()
 if [ $PUBBLICA = 0 ]; then
   for p in ${PRIVATE[@]+"${PRIVATE[@]}"}; do
@@ -26,6 +30,8 @@ if [ $PUBBLICA = 0 ]; then
     FLAG+=(-D "$nome"); EXTRA+=("${p#*:}")
   done
 fi
+[ $PUBBLICA = 1 ] && FLAG+=(-D LITE)   # solo la Lite pubblica mostra il link "Upgrade to Pro"
+[ $MIO = 1 ] && FLAG+=(-D MIO)         # titolo "· TEST" nella build personale
 # Versione: cambiala qui quando aggiungi funzioni. La build (data e ora) cambia da sola.
 # 0.1 video dal vivo · 0.2 registrazione e Syphon/OBS · 0.3 stabilizzazione, fisheye, formati,
 # logo, replay, app autonoma · 0.4 pannello integrato con dati, uscita HDMI pulita, interfaccia in inglese
@@ -39,7 +45,7 @@ fi
 # 0.14 sorgente INTEGRA (Goggles Integra con IM-TAP: USB veloce o adb), pubblica dal 21 dic 2026
 # 0.15 (in preparazione, privata) condivisione ai telefoni sulla stessa rete: QR nel pannello, video MJPEG nel browser; controllo aggiornamenti da GitHub (mac-vX.Y)
 # 0.14 Regia (W) e replay sulla striscia: durata 10/20/30/60 s, SAVE CLIP (Shift+S), slow-mo a punto e 4x, demo con un video DVR
-VERSIONE=0.14
+VERSIONE=0.14.1
 BUILD=$(date +%Y%m%d.%H%M)
 # FFmpeg ridotto: solo decodifica H.264 e H.265 (H.265 per IM-TAP), licenza LGPL (niente x264/x265 GPL di Homebrew).
 FFV=8.1.1
@@ -56,7 +62,7 @@ if [ ! -f "$FF/.hevc" ]; then
     rm -rf "$FF" && make -j8 >/dev/null && make install >/dev/null && touch "$FF/.hevc" )
 fi
 # build.noindex: Spotlight non la elenca tra le applicazioni (Ivan vuole vedere solo quella in Applicazioni)
-APP="${APP:-../build.noindex/IM-LINK Mac.app}"
+APP="${APP:-../build.noindex/$NOMEAPP.app}"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 
 clang -O2 -Wall -mmacosx-version-min=14.0 -I"$FF/include" -c decoder.c -o "$T/decoder.o"
@@ -81,8 +87,8 @@ swiftc -Onone -target "$(uname -m)-apple-macos14.0" -import-objc-header ponte.h 
 
 mkdir "$T/i.iconset"
 for s in 16 32 128 256 512; do
-  sips -s format png -z $s $s ../icona/app.png --out "$T/i.iconset/icon_${s}x${s}.png" >/dev/null
-  sips -s format png -z $((s*2)) $((s*2)) ../icona/app.png --out "$T/i.iconset/icon_${s}x${s}@2x.png" >/dev/null
+  sips -s format png -z $s $s "../icona/$ICONA" --out "$T/i.iconset/icon_${s}x${s}.png" >/dev/null
+  sips -s format png -z $((s*2)) $((s*2)) "../icona/$ICONA" --out "$T/i.iconset/icon_${s}x${s}@2x.png" >/dev/null
 done
 iconutil -c icns "$T/i.iconset" -o "$T/icona.icns"
 
@@ -115,6 +121,7 @@ cat > "$APP/Contents/Info.plist" <<'P'
 P
 plutil -replace CFBundleShortVersionString -string "$VERSIONE" "$APP/Contents/Info.plist"
 plutil -replace CFBundleVersion -string "$BUILD" "$APP/Contents/Info.plist"
+[ $MIO = 1 ] && { plutil -replace CFBundleName -string "$NOMEAPP" "$APP/Contents/Info.plist"; plutil -replace CFBundleDisplayName -string "$NOMEAPP" "$APP/Contents/Info.plist"; plutil -replace CFBundleIdentifier -string "$BUNDLEID" "$APP/Contents/Info.plist"; }
 # chiavi in più di Info.plist chieste dai file delle funzioni private: righe "// plist: CHIAVE TIPO VALORE"
 for f in ${EXTRA[@]+"${EXTRA[@]}"}; do
   { grep '^// plist: ' "$f" || true; } | while read -r _ _ k t v; do plutil -insert "$k" -"$t" "$v" "$APP/Contents/Info.plist"; done
@@ -147,7 +154,7 @@ Requires: Mac with Apple Silicon (M1 or later), macOS 14 or later.
 3. On the goggles turn on Share Liveview to Mobile Device via Wi-Fi.
    With the cable, also turn on Settings > About > OTG Wired Connection to Computer.
 R
-  DMG="../IM-LINK-Mac-$VERSIONE.dmg"
-  hdiutil create -quiet -ov -volname "IM-LINK Mac" -srcfolder "$D" -format UDZO "$DMG"
-  echo "Pacchetto: $(cd .. && pwd)/IM-LINK-Mac-$VERSIONE.dmg"
+  DMG="../$(echo "$NOMEAPP" | tr ' ' '-')-$VERSIONE.dmg"
+  hdiutil create -quiet -ov -volname "$NOMEAPP" -srcfolder "$D" -format UDZO "$DMG"
+  echo "Pacchetto: $(cd .. && pwd)/$(basename "$DMG")"
 fi

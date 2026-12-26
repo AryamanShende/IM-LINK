@@ -40,7 +40,7 @@ final class Pannello: NSObject {
     private let sorgenteAlta = NSPopUpButton()
     private let scollegaAlto = NSButton(title: "Disconnect goggles", target: nil, action: nil)
     private let rec = NSButton(title: "● Record", target: nil, action: nil)
-    private let salvaReplay = NSButton(title: "Save replay", target: nil, action: nil)
+    private let salvaReplay = NSButton(title: "Replay", target: nil, action: nil)
     private let rallenty = NSButton(title: "Slow-mo", target: nil, action: nil)
     private let finestraMostra = NSSegmentedControl(labels: ["Raw video", "Output"], trackingMode: .selectOne, target: nil, action: nil)
     private let schermoIntero = NSButton(title: "Full screen", target: nil, action: nil)
@@ -64,7 +64,7 @@ final class Pannello: NSObject {
     private var ultimaSorgente = -1
     static let voceAuto = "Auto (USB)", voceLiveview = "G3 · DJI liveview", voceImtap = "G3 / N3 · IM-TAP"
     private var nomiSchermi: [String] = []
-    private let replay = NSButton(checkboxWithTitle: "Keep the last 60 s (S saves, M slow-mo)", target: nil, action: nil)
+    private let replay = NSButton(checkboxWithTitle: "Keep the last 60 s (S replays, M slow-mo)", target: nil, action: nil)
     private let valIntensita = NSTextField(labelWithString: ""), valCampo = NSTextField(labelWithString: ""), valZoom = NSTextField(labelWithString: "")
     private let valInquadratura = NSTextField(labelWithString: "")
     // dati
@@ -84,7 +84,7 @@ final class Pannello: NSObject {
             b.target = self; b.action = sel
         }
         finestraMostra.target = self; finestraMostra.action = #selector(cambia(_:))
-        rec.toolTip = "Start/stop recording (R)"; salvaReplay.toolTip = "Save the last 60 seconds (S)"
+        rec.toolTip = "Start/stop recording (R)"; salvaReplay.toolTip = "Replay the last seconds on screen (S). Press again for live. Shift+S saves a clip to a file."
         rallenty.toolTip = "Slow-motion replay of the last seconds (M). Press again to go back to live."
         finestraMostra.toolTip = "What the window shows (U). Fly with Raw video: it has the lowest delay."
         schermoIntero.toolTip = "Full screen (F)"
@@ -183,7 +183,7 @@ final class Pannello: NSObject {
         }
         sorgente.toolTip = "DJI liveview works with stock goggles. IM-TAP stream: native video, only for goggles with the IM-TAP mod."
         registra.toolTip = "What the R key records. Output = the video as set in Image, the same that OBS and the live stream get."
-        replay.toolTip = "Keeps the last 60 seconds in memory: S saves them, M replays the last seconds in slow motion."
+        replay.toolTip = "Keeps the last 60 seconds in memory: S replays them on screen at normal speed, M in slow motion. Shift+S saves a clip to a file."
         stab.toolTip = "Instant adds no delay. Smooth is steadier but reaches OBS up to 0.2 s later."
         intensita.toolTip = "More strength = more crop = bigger shakes corrected."
         fisheye.toolTip = "Straightens fisheye video such as IM-TAP native video. The DJI liveview is already straight: leave it off."

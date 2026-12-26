@@ -9,8 +9,13 @@ import UniformTypeIdentifiers
 /// Pro (./costruisci.sh --pro) dipende dalla chiave Gumroad verificata.
 func proAttivo() -> Bool { true }
 
-/// Mostrare il link "Upgrade to Pro"? Sì nella Lite (e nella build giornaliera); nella build Pro solo se non ancora attivato.
+/// Mostrare il link "Upgrade to Pro"? SOLO nella Lite pubblica (-D LITE); nel Pro se non ancora attivato;
+/// nelle build complete di Ivan (daily, Studio) NO, perché hanno già tutto.
+#if LITE
 func mostraPassaAPro() -> Bool { true }
+#else
+func mostraPassaAPro() -> Bool { false }
+#endif
 
 /// "0.3 (build 20261210.1950)" dal pacchetto; "prova" se lanciata fuori dall'app.
 let versione: String = {
@@ -386,6 +391,8 @@ final class App: NSObject, NSApplicationDelegate {
     let replay = Replay()
     let miniature = Miniature()
     let rallenty = Rallenty()
+    /// true mentre è in corso un REPLAY a velocità normale (tasto S), per distinguerlo dallo slow-mo nelle etichette.
+    var replayNormale = false
     var voceGoggles: NSMenuItem?
     /// Replay in corso (rallentatore): schermo e uscite mostrano il replay, non il dal vivo.
     private var fermoSulReplay: Bool {
@@ -439,7 +446,7 @@ final class App: NSObject, NSApplicationDelegate {
         vista = Vista(schermo)
         pannello = Pannello(imp) { [unowned self] n in self.cambiaImpostazioni(n) }
         pannello!.azioneRec = { [unowned self] in self.registra(nil) }
-        pannello!.azioneReplay = { [unowned self] in self.salvaReplay(nil) }
+        pannello!.azioneReplay = { [unowned self] in self.riproduci(nil) }
         pannello!.azioneRallenty = { [unowned self] in self.rallenta(nil) }
         pannello!.azioneSchermo = { [unowned self] in self.finestra.toggleFullScreen(nil) }
         pannello!.azioneDiretta = { [unowned self] in self.vaiInDiretta() }
@@ -491,7 +498,13 @@ final class App: NSObject, NSApplicationDelegate {
         ])
         finestra = NSWindow(contentRect: contenitore.frame, styleMask: [.titled, .closable, .miniaturizable, .resizable],
                             backing: .buffered, defer: false)
-        finestra.title = "IM-LINK Mac " + (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
+        let nomeApp = (Bundle.main.infoDictionary?["CFBundleName"] as? String) ?? "IM-LINK Mac"
+        let ver = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? ""
+#if MIO
+        finestra.title = nomeApp + " " + ver + " · TEST"
+#else
+        finestra.title = nomeApp + " " + ver
+#endif
         finestra.titlebarAppearsTransparent = true
         if let b = pannello?.barraSorgente {
             b.frame = NSRect(origin: .zero, size: NSSize(width: max(b.fittingSize.width, 330), height: 28))
@@ -920,7 +933,7 @@ final class App: NSObject, NSApplicationDelegate {
         if dir.inOnda { ad.append((String(format: "● LIVE %02d:%02d  %.1f Mb/s", locale: en, dir.secondi / 60, dir.secondi % 60, dir.mbit), .systemOrange)) }
         else if dir.attiva { ad.append(("LIVE …", .systemOrange)) }
         if imp.replay, video { ad.append((String(format: "REPLAY %.0fs", replay.durata) + (replay.durata >= 29 ? " READY" : ""), grigio)) }
-        if rallenty.attivo { ad.append(("SLOW-MO", giallo)) }
+        if rallenty.attivo { ad.append((replayNormale ? "REPLAY" : "SLOW-MO", giallo)) }
         vista.osdAD.attributedStringValue = Vista.righe(ad, destra: true)
 
         if video {
@@ -952,7 +965,7 @@ final class App: NSObject, NSApplicationDelegate {
 
     private func creaComandi() {
         bRec = BottoneOSD("● Rec", "R", aiuto: "Start/stop recording") { [unowned self] in self.registra(nil) }
-        bReplay = BottoneOSD("Replay", "S", aiuto: "Save the last seconds (10, 20, 30 or 60: pick it on the Regia strip)") { [unowned self] in self.salvaReplay(nil) }
+        bReplay = BottoneOSD("Replay", "S", aiuto: "Replay the last seconds on screen (10, 20, 30 or 60: pick it on the Regia strip). Press again for live.") { [unowned self] in self.riproduci(nil) }
         bLento = BottoneOSD("Slow-mo", "M", aiuto: "Slow-motion replay of the last seconds (length: left edge of the yellow box in the Control Room). Press again to go back to live.") { [unowned self] in self.rallenta(nil) }
         bLive = BottoneOSD("Live", "L", aiuto: "Go live / end live (set it up in the Live tab)") { [unowned self] in self.vaiInDiretta() }
         bVista = BottoneOSD("Raw", "U", aiuto: "What the window shows. Fly with Raw: it has the lowest delay. Output is what OBS, recording and replay get.") { [unowned self] in self.mostraUscita(nil) }
@@ -965,7 +978,7 @@ final class App: NSObject, NSApplicationDelegate {
         vista.aggiungiComando(bPannello)
         vista.tastoD = { [unowned self] in self.barra(nil) }
         tRec = TastoRegia("● REC", "R", aiuto: "Start/stop recording") { [unowned self] in self.registra(nil) }
-        tReplay = TastoRegia("REPLAY", "S", aiuto: "Save the last 10, 20, 30 or 60 seconds: pick it with the buttons on the strip. Shift+S (or SAVE CLIP on the strip) saves only the yellow box, at normal speed.") { [unowned self] in self.salvaReplay(nil) }
+        tReplay = TastoRegia("REPLAY", "S", aiuto: "Replay the last 10, 20, 30 or 60 seconds on screen (pick the length on the strip). Press again for live. Shift+S (or SAVE CLIP on the strip) saves the yellow box to a file.") { [unowned self] in self.riproduci(nil) }
         tLento = TastoRegia("SLOW-MO", "M", aiuto: "Slow-motion replay of the last seconds. Drag the yellow box on the strip above to choose the start point, then press SLOW-MO; drag its left edge to change the length.") { [unowned self] in self.rallenta(nil) }
         tLive = TastoRegia("LIVE", "L", aiuto: "Go live / end live (set it up in the Live tab)") { [unowned self] in self.vaiInDiretta() }
         for x in [tRec!, tReplay!, tLento!, tLive!] { regia.aggiungi(x) }
@@ -989,13 +1002,14 @@ final class App: NSObject, NSApplicationDelegate {
         regia.raw.basso.attributedStringValue = Vista.righe([(String(format: "%.1f Mb/s", locale: en, mbit), .white),
             (String(format: "%.0f FPS  LOST %.2f%%", locale: en, fps, perc), perc > 1 ? .systemOrange : grigio)], destra: false)
         let lento = rallenty.attivo
-        if lento { regia.uscita.segna("SLOW-MO", giallo, .black, bordo: dir.inOnda ? .systemRed : giallo) }
+        if lento { regia.uscita.segna(replayNormale ? "REPLAY" : "SLOW-MO", giallo, .black, bordo: dir.inOnda ? .systemRed : giallo) }
         else if dir.inOnda { regia.uscita.segna("ON AIR", .systemRed, .white, bordo: .systemRed) }
         else if reg.attiva { regia.uscita.segna("REC", .systemRed, .white, bordo: nil) }
         else { regia.uscita.segna("PROGRAM", NSColor(white: 0, alpha: 0.6), NSColor(white: 0.75, alpha: 1), bordo: nil) }
         regia.uscita.nota.stringValue = dir.inOnda ? "live" : "goes to OBS, recording and live"
         regia.striscia.durata = imp.replay ? replay.durata : 0
         regia.striscia.attivo = lento
+        regia.striscia.modoNormale = replayNormale
         if imp.replay { regia.striscia.miniature = miniature.elenco }
         if !lento && !regia.striscia.inMano && !regia.striscia.sceltaManuale { regia.striscia.scelto = regia.striscia.lungo }
         let fpsLento = Double(Cadenza.fps ?? 30)
@@ -1004,10 +1018,11 @@ final class App: NSObject, NSApplicationDelegate {
         let cosa = ["Output", "Original", "Both files", "Whole window"][min(3, imp.registra.rawValue)]
         tRec.titolo = reg.attiva ? "■ STOP" : "● REC"; tRec.acceso = reg.attiva ? .systemRed : nil
         tRec.stato = reg.attiva ? "● " + tempo(Int(ora - reg.avviata)) + " · " + cosa : "stopped · " + cosa
-        tReplay.abilitato = imp.replay
-        tReplay.stato = imp.replay ? String(format: "saves the last %.0f s", min(regia.striscia.vista, replay.durata)) : "off (Record tab)"
-        tLento.abilitato = imp.replay; tLento.acceso = lento ? giallo : nil
-        tLento.stato = lento ? "▶ playing · M = back to live" : String(format: "last %.0f s · %.0f×", Rallenty.secondi, Rallenty.fattore(Double(Cadenza.fps ?? 30)))
+        let replayOn = lento && replayNormale, slowOn = lento && !replayNormale
+        tReplay.abilitato = imp.replay; tReplay.acceso = replayOn ? giallo : nil
+        tReplay.stato = replayOn ? "▶ playing · S = back to live" : (imp.replay ? String(format: "replays the last %.0f s", min(regia.striscia.vista, replay.durata)) : "off (Record tab)")
+        tLento.abilitato = imp.replay; tLento.acceso = slowOn ? giallo : nil
+        tLento.stato = slowOn ? "▶ playing · M = back to live" : String(format: "last %.0f s · %.0f×", Rallenty.secondi, Rallenty.fattore(Double(Cadenza.fps ?? 30)))
         let serv = Servizio.tutti[min(Servizio.tutti.count - 1, imp.servizio)].nome
         tLive.titolo = dir.attiva ? "■ END LIVE" : "LIVE"; tLive.acceso = dir.attiva ? .systemOrange : nil
         tLive.stato = dir.inOnda ? String(format: "● ON AIR %@ · %.1f Mb/s", locale: en, tempo(dir.secondi), dir.mbit)
@@ -1205,6 +1220,36 @@ final class App: NSObject, NSApplicationDelegate {
     }
 
     /// Tasto M: replay al rallentatore degli ultimi 10 s su finestra, OBS, diretta e registrazione dell'uscita.
+    /// Tasto S / REPLAY: riavvolge e rimanda IN ONDA (schermo, OBS, HDMI, diretta, telefoni) gli ultimi
+    /// secondi (10/20/30/60 dalla striscia, o il riquadro giallo se spostato), a velocità normale (1×).
+    /// Di nuovo S: torna al live. Per salvare su file c'è SAVE CLIP (Shift+S).
+    @objc func riproduci(_ s: Any?) {
+        guard imp.replay else { return vista.avviso("Replay is off: turn it on in Settings (Cmd+,)") }
+        if rallenty.attivo { rallenty.ferma(); return }   // seconda pressione = torna al live
+        let st = regia.striscia
+        let pezzi: [CMSampleBuffer]
+        if st.sceltaManuale { pezzi = replay.tratto(da: st.scelto, lungo: st.lungo); st.sceltaManuale = false }
+        else { pezzi = replay.ultimi(st.vista) }
+        guard pezzi.count > 10 else { return vista.avviso("Nothing to replay yet") }
+        vista.avviso("REPLAY  ·  S = back to live")
+        replayNormale = true
+        lucchettoImp.lock(); let i = impThread; lucchettoImp.unlock()
+        let inizio = adesso()
+        rallenty.avvia(pezzi, fattore: 1, mostra: { [unowned self] pb in
+            self.lucchettoImp.lock(); let inR = self.regiaThread; self.lucchettoImp.unlock()
+            if inR { self.regia.uscita.schermo.mostra(pb) } else { self.schermo.mostra(pb) }
+            if !i.hdmiSchermo.isEmpty { self.esterno.schermo.mostra(pb) }
+            if let s = self.syphon { iml_syphon_pubblica(s, pb) }
+            self.regUscita.aggiungi(pb, adesso())
+            self.diretta.aggiungi(pb)
+            self.condivisione.aggiungi(pb)
+        }, fine: { [unowned self] n in
+            self.replayNormale = false
+            self.vista.avviso("Live")
+            if self.prova != nil { print("replay 1x: \(n) immagini in \(String(format: "%.1f", adesso() - inizio)) s") }
+        })
+    }
+
     @objc func rallenta(_ s: Any?) {
         // Se l'utente ha spostato il riquadro sulla striscia, lo slow-mo parte da lì; altrimenti dagli ultimi secondi.
         let st = regia.striscia, da = st.sceltaManuale ? st.scelto : nil
@@ -1225,6 +1270,7 @@ final class App: NSObject, NSApplicationDelegate {
         guard pezzi.count > 10 else { return vista.avviso("Nothing to replay yet") }
         let fps = Double(Cadenza.fps ?? 30)
         let f = Rallenty.fattore(fps)
+        replayNormale = false
         vista.avviso(String(format: "SLOW-MO %.0f× (%.0f → %.0f fps)  ·  M = back to live", f, fps, fps / f))
         lucchettoImp.lock(); let i = impThread; lucchettoImp.unlock()
         let inizio = adesso()
@@ -1266,7 +1312,7 @@ final class App: NSObject, NSApplicationDelegate {
     static let linkSupporto = URL(string: "https://buymeacoffee.com/imfpv")!
     @objc func supporta(_ s: Any?) { NSWorkspace.shared.open(Self.linkSupporto) }
     @objc func informazioni(_ s: Any?) {
-        let t = NSMutableAttributedString(string: "IM-LINK is free, but new goggles to test cost money. If you like it, you can ",
+        let t = NSMutableAttributedString(string: "IM-LINK is free. Keeping it going and tested takes time, gear and subscriptions. If you like it, you can ",
                                           attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.labelColor])
         t.append(NSAttributedString(string: "buy me a coffee ☕", attributes: [.font: NSFont.systemFont(ofSize: 11), .link: Self.linkSupporto]))
         t.append(NSAttributedString(string: ".", attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.labelColor]))
@@ -1339,10 +1385,12 @@ final class App: NSObject, NSApplicationDelegate {
         let r = rg.submenu!.addItem(withTitle: "Start/Stop Recording", action: #selector(registra(_:)), keyEquivalent: "r")
         r.keyEquivalentModifierMask = []
         r.target = self
-        let sv = rg.submenu!.addItem(withTitle: "Save Replay (last 10–60 s)", action: #selector(salvaReplay(_:)), keyEquivalent: "s")
+        let sv = rg.submenu!.addItem(withTitle: "Replay (last 10–60 s)", action: #selector(riproduci(_:)), keyEquivalent: "s")
         sv.keyEquivalentModifierMask = []
         let sc = rg.submenu!.addItem(withTitle: "Save Clip (yellow box)", action: #selector(salvaClip(_:)), keyEquivalent: "S")
         sc.keyEquivalentModifierMask = [.shift]
+        let sf = rg.submenu!.addItem(withTitle: "Save Replay to File (last 10–60 s)", action: #selector(salvaReplay(_:)), keyEquivalent: "")
+        sf.target = self
         sv.target = self
         let sm = rg.submenu!.addItem(withTitle: "Slow-mo Replay", action: #selector(rallenta(_:)), keyEquivalent: "m")
         sm.keyEquivalentModifierMask = []

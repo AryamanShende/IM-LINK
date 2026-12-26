@@ -101,6 +101,8 @@ final class Miniature {
 final class StrisciaReplay: NSView {
     var durata = 0.0 { didSet { if durata != oldValue { needsDisplay = true } } }
     var attivo = false { didSet { if attivo != oldValue { needsDisplay = true } } }
+    /// true se l'esecuzione in corso è un REPLAY a velocità normale (non slow-mo): cambia solo l'etichetta.
+    var modoNormale = false
     var scelto = 10.0 { didSet { if scelto != oldValue { needsDisplay = true; window?.invalidateCursorRects(for: self) } } }  // secondi fa in cui inizia il pezzo giallo
     var lungo = Rallenty.secondi { didSet { if lungo != oldValue { needsDisplay = true } } }
     var miniature: [(t: Double, img: CGImage)] = [] { didSet { needsDisplay = true } }
@@ -196,7 +198,7 @@ final class StrisciaReplay: NSView {
         }
         let fineZoom = tastoClip.maxX
         let attN: [NSAttributedString.Key: Any] = [.font: NSFont.monospacedSystemFont(ofSize: 11, weight: .regular), .foregroundColor: attivo ? giallo : NSColor(white: 0.5, alpha: 1)]
-        let note = attivo ? ["on air: slow-mo replay"] : durata < 2 ? ["filling…"]
+        let note = attivo ? [modoNormale ? "on air: replay" : "on air: slow-mo replay"] : durata < 2 ? ["filling…"]
             : [String(format: "slow-mo %.0f s %.0f× · B marks · drag the left edge: length", lungo, fattore),
                String(format: "slow-mo %.0f s %.0f× · B marks", lungo, fattore), String(format: "slow-mo %.0f s %.0f×", lungo, fattore),
                String(format: "%.0f s %.0f×", lungo, fattore)]
