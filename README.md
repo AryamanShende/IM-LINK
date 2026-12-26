@@ -132,6 +132,16 @@ Same features on Mac and Windows.
 > Always fly with the goggles: the computer picture is for watching, recording and streaming.
 > IM-LINK works with stock goggles and never changes anything on them.
 
+## IM-LINK Pro
+
+The free app above works great with **stock Goggles 3**. **IM-LINK Pro** is an optional paid add-on for pilots who want more:
+
+- 🎥 **Native pipeline** — the drone's native video on **Goggles 3, N3 and Integra** (via the free, open IM-TAP mod), cleaner than the stock liveview, up to 100 fps and 60+ Mbit/s.
+- 🎬 **Creator tools** — Reel button, trick markers, pilot PIP, instant replay, frame-by-frame step.
+- ♻️ **Auto-update**.
+
+One-time **€5**, Mac + Windows, yours to keep — the core stays free and open. → **[Get IM-LINK Pro ↗](https://molex6.gumroad.com/l/galqlz)**
+
 ## Troubleshooting
 
 Quick fixes below; full list in the **[FAQ & Troubleshooting](docs/FAQ.md)** (English + Italiano).
