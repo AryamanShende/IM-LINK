@@ -215,9 +215,17 @@ final class Pannello: NSObject {
         checkSezione.setViews([gruppo("Checked by IM-LINK"), rigaCheck("adb on this PC", statoAdb),
                                rigaCheck("Goggles on the cable", statoGoggles), rigaCheck("IM-TAP on the goggles", statoImtap)], in: .leading)
         checkSezione.isHidden = true
-        let righeFonte: [NSView] = [gruppo("Video source"), riga("Video from", sorgente), riga("Address", indirizzo, aiuto: "IM-TAP stream address: leave the default."), checkSezione]
+        var righeFonte: [NSView] = [gruppo("Video source"), riga("Video from", sorgente), riga("Address", indirizzo, aiuto: "IM-TAP stream address: leave the default."), checkSezione]
+        if mostraPassaAPro() {
+            let frasePro = NSTextField(wrappingLabelWithString: "Native in-app video (Goggles 3 / N3 / Integra) and creator tools are in IM-LINK Pro.")
+            frasePro.font = .systemFont(ofSize: 11); frasePro.textColor = .secondaryLabelColor; frasePro.isSelectable = false
+            frasePro.preferredMaxLayoutWidth = interno; frasePro.widthAnchor.constraint(equalToConstant: interno).isActive = true
+            proLink.bezelStyle = .rounded; proLink.controlSize = .small; proLink.target = self; proLink.action = #selector(premiPro)
+            proLink.toolTip = "Opens the IM-LINK Pro page in your browser."
+            righeFonte += [gruppo("IM-LINK Pro"), frasePro, proLink]
+        }
         // Supporto in fondo alla scheda Source, come su Windows (Ivan, 22 dic 2026). Si apre solo col clic, mai da solo.
-        let frase = NSTextField(wrappingLabelWithString: "IM-LINK is free, but new goggles to test cost money. If you like it, you can buy me a coffee.")
+        let frase = NSTextField(wrappingLabelWithString: "IM-LINK is free. Keeping it going and tested takes time, gear and subscriptions. If you like it, you can buy me a coffee.")
         frase.font = .systemFont(ofSize: 11); frase.textColor = .secondaryLabelColor; frase.isSelectable = false
         frase.preferredMaxLayoutWidth = interno; frase.widthAnchor.constraint(equalToConstant: interno).isActive = true
         supporto.bezelStyle = .rounded; supporto.controlSize = .small; supporto.target = self; supporto.action = #selector(premiSupporto)
@@ -330,6 +338,8 @@ final class Pannello: NSObject {
     private let cartella = NSButton(title: "Open recordings folder", target: nil, action: nil)
     private let supporto = NSButton(title: "Support IM-LINK ☕", target: nil, action: nil)
     @objc private func premiSupporto() { NSWorkspace.shared.open(App.linkSupporto) }
+    private let proLink = NSButton(title: "⭐ Upgrade to IM-LINK Pro →", target: nil, action: nil)
+    @objc private func premiPro() { NSWorkspace.shared.open(URL(string: "https://molex6.gumroad.com/l/galqlz")!) }
     private let statoObs = NSTextField(labelWithString: "—")
     private let condividi = NSButton(checkboxWithTitle: "Share video to phones", target: nil, action: nil)
     private let qrVista = NSImageView(), indirizzoTel = NSTextField(labelWithString: "")

@@ -9,6 +9,9 @@ import UniformTypeIdentifiers
 /// Pro (./costruisci.sh --pro) dipende dalla chiave Gumroad verificata.
 func proAttivo() -> Bool { true }
 
+/// Mostrare il link "Upgrade to Pro"? Sì nella Lite (e nella build giornaliera); nella build Pro solo se non ancora attivato.
+func mostraPassaAPro() -> Bool { true }
+
 /// "0.3 (build 20261210.1950)" dal pacchetto; "prova" se lanciata fuori dall'app.
 let versione: String = {
     let i = Bundle.main.infoDictionary
