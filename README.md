@@ -135,13 +135,14 @@ Same features on Mac and Windows.
 
 ## IM-LINK Pro
 
-The free app above works great with **stock Goggles 3**. **IM-LINK Pro** is an optional paid add-on for pilots who want more:
+The free Lite app streams stock Goggles 3. **IM-LINK Pro** is the complete, all-in-one app for pilots and creators — the full setup in one place, no OBS, no scripts, no fiddling:
 
-- 🎥 **Native pipeline** — the drone's native video on **Goggles 3, N3 and Integra** (via the free, open [IM-TAP](https://github.com/IMFPV/IM-TAP) mod), cleaner than the stock liveview, up to 100 fps and 60+ Mbit/s.
 - 🎬 **Creator tools** — Reel button, trick markers, pilot PIP, instant replay, frame-by-frame step.
-- ♻️ **Auto-update**.
+- 📱 **Share & direct** — QR to phones and tablets, Control Room (Regia) view, clean HDMI out, low latency, many viewers at once.
+- 🎥 **Native video, built in** — reads the free, open [IM-TAP](https://github.com/IMFPV/IM-TAP) mod automatically for the drone's native stream on **Goggles 3, N3 and Integra** — cleaner than the stock liveview, up to 100 fps and 60+ Mbit/s.
+- ♻️ **Auto-update** and support.
 
-One-time **€5**, Mac + Windows, yours to keep — the core stays free and open. → **[Get IM-LINK Pro ↗](https://molex6.gumroad.com/l/galqlz)**
+One app that just works: open it, pick your source, go. One-time **€5**, Mac + Windows, yours to keep — the core stays free and open. → **[Get IM-LINK Pro ↗](https://molex6.gumroad.com/l/galqlz)**
 
 > The native pipeline needs the free **[IM-TAP](https://github.com/IMFPV/IM-TAP)** mod installed on your goggles first — download and step-by-step guides (Mac + Windows): **[IM-TAP latest release ↗](https://github.com/IMFPV/IM-TAP/releases/latest)**. Pro reads it automatically; the creator tools and auto-update work without it.
 
