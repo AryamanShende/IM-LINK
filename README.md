@@ -27,7 +27,8 @@
 > gear and subscriptions that make it possible. If IM-LINK is useful to you and you'd like it to keep growing,
 > you can [buy me a coffee ☕](https://buymeacoffee.com/imfpv). Thank you!
 
-![IM-LINK with the live view of a DJI Goggles 3](docs/cover.png)
+<!-- cover rimossa: la vecchia promette IM-TAP/nativo/60 Mbit (sono Pro, non Lite). Da rifare per la Lite. -->
+
 
 ## Download
 
