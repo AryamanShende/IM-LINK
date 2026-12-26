@@ -12,7 +12,7 @@
 <p align="center">
   <a href="../../releases"><img src="https://img.shields.io/github/v/release/IMFPV/IM-LINK?filter=mac-v*&style=for-the-badge&logo=apple&logoColor=white&label=Download%20for%20Mac&labelColor=111111&color=fed401" alt="Download for Mac"></a>
   <a href="../../releases"><img src="https://img.shields.io/github/v/release/IMFPV/IM-LINK?filter=win-v*&style=for-the-badge&logo=windows&logoColor=white&label=Download%20for%20Windows&labelColor=111111&color=fed401" alt="Download for Windows"></a>
-  <a href="https://molex6.gumroad.com/l/galqlz"><img src="https://img.shields.io/badge/IM--LINK%20Pro-%E2%82%AC5-ff8c00?style=for-the-badge&labelColor=111111" alt="IM-LINK Pro"></a>
+  <a href="https://molex6.gumroad.com/l/galqlz"><img src="https://img.shields.io/badge/IM--LINK%20Pro-all%20new%20features-ff8c00?style=for-the-badge&labelColor=111111" alt="IM-LINK Pro"></a>
 </p>
 
 <p align="center">
@@ -28,6 +28,8 @@
 > gear and subscriptions that make it possible. If IM-LINK is useful to you and you'd like it to keep growing,
 > you can [buy me a coffee ☕](https://buymeacoffee.com/imfpv). Thank you!
 
+> ⭐ **PRO VERSION — all the new features.** The drone's **native video on Goggles 3, N3 and Integra** plus the creator tools (Reel, trick markers, pilot PIP, frame-by-frame), one app, no OBS, no scripts. → **[Get IM-LINK Pro ↗](https://molex6.gumroad.com/l/galqlz)**
+
 <!-- cover rimossa: la vecchia promette IM-TAP/nativo/60 Mbit (sono Pro, non Lite). Da rifare per la Lite. -->
 
 
@@ -40,8 +42,6 @@
 | 🐧 IM-LINK Linux | — | coming soon | Linux |
 
 All versions: [Releases](../../releases).
-
-> 🎥 **Want the drone's native video on Goggles 3, N3 and Integra, plus creator tools (Reel, trick markers, pilot PIP, frame-by-frame)?** → **[IM-LINK Pro — €5 ↗](https://molex6.gumroad.com/l/galqlz)** (one-time, Mac + Windows). The core app stays free and open.
 
 > **New in 0.14** — a fresh look and sharing to phones:
 > a **redesigned side panel**, **share the live video to phones with a QR code**, and the
@@ -145,7 +145,7 @@ The free Lite app streams stock Goggles 3. **IM-LINK Pro** is the complete, all-
 - 🎥 **Native video, built in** — reads the free, open [IM-TAP](https://github.com/IMFPV/IM-TAP) mod automatically for the drone's native stream on **Goggles 3, N3 and Integra** — cleaner than the stock liveview, up to 100 fps and 60+ Mbit/s.
 - ♻️ **Auto-update** and support.
 
-One app that just works: open it, pick your source, go. One-time **€5**, Mac + Windows, yours to keep — the core stays free and open. → **[Get IM-LINK Pro ↗](https://molex6.gumroad.com/l/galqlz)**
+One app that just works: open it, pick your source, go. Mac + Windows, yours to keep — the core stays free and open. → **[Get IM-LINK Pro ↗](https://molex6.gumroad.com/l/galqlz)**
 
 > The native pipeline needs the free **[IM-TAP](https://github.com/IMFPV/IM-TAP)** mod installed on your goggles first — download and step-by-step guides (Mac + Windows): **[IM-TAP latest release ↗](https://github.com/IMFPV/IM-TAP/releases/latest)**. Pro reads it automatically; the creator tools and auto-update work without it.
 
