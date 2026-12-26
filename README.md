@@ -23,8 +23,8 @@
   <a href="https://www.instagram.com/_ivanmole_/"><img src="https://img.shields.io/badge/by-IMFPV-fed401?logo=instagram&logoColor=white&labelColor=111111" alt="by IMFPV"></a>
 </p>
 
-> **IM-LINK is free and open source, but the hardware isn't.** To support new goggles I have to buy them,
-> even the ones I don't fly with. If IM-LINK is useful to you and you'd like more features and more goggles supported,
+> **IM-LINK is free and open source.** I build it on my own (IMFPV): it takes a lot of my time, plus the
+> gear and subscriptions that make it possible. If IM-LINK is useful to you and you'd like it to keep growing,
 > you can [buy me a coffee ☕](https://buymeacoffee.com/imfpv). Thank you!
 
 ![IM-LINK with the live view of a DJI Goggles 3](docs/cover.png)
