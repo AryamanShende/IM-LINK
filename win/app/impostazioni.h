@@ -24,14 +24,6 @@ struct Impostazioni {
     bool obs = true;                 // uscita a OBS e ad altri programmi con Spout (nome "Goggles")
     std::wstring hdmiSchermo;        // nome dello schermo esterno; vuoto = spento
     bool hdmiUscita = true;          // true: uscita elaborata; false: video grezzo
-    // sorgente video: liveview DJI oppure IM-TAP (flusso H.264/H.265 su TCP dai goggles con IM-TAP)
-    bool imtap = false;
-    std::string imtapIndirizzo = "auto";   // "auto" (cavo, Wi-Fi dei goggles, adb) o "HOST:PORTA"
-    bool tapAiuto = false;          // G3 · IM-TAP: avvia da qui il watchdog IM-TAP già installato sul PC (spento di serie)
-    bool integra = false;            // con imtap: DJI Goggles Integra con IM-TAP (USB veloce o dump letto via adb)
-    bool autoUsb = true;             // "Auto (USB)": la sorgente la sceglie l'app dai goggles sul cavo. Mai Wi-Fi (come il Mac)
-    /// Sorgente scelta da Auto (kAuto* di ricevitore.h); -1 = ancora niente sul cavo: liveview DJI, solo sul cavo.
-    void applicaAuto(int s) { imtap = s == 1 || s == 2; integra = s == 2; }
     // diretta (la chiave NON è qui: sta nel Gestione credenziali di Windows)
     int servizio = 0;                // 0 YouTube, 1 Twitch, 2 Facebook, 3 Custom
     int kbit = 6000;                 // 3000, 4500, 6000, 9000

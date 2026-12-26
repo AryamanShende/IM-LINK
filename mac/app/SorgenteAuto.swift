@@ -61,10 +61,7 @@ final class SorgenteAuto {
     static func inAscolto(_ proc: String) -> Bool {
         proc.range(of: #":170D\s+[0-9A-F]+:0000\s+0A\b"#, options: [.regularExpression, .caseInsensitive]) != nil
     }
-    fileprivate static func tapInAscolto() -> Bool {
-        guard let adb = AdbIntegra() else { return false }
-        return inAscolto(adb.sh("cat /proc/net/tcp /proc/net/tcp6 2>/dev/null | grep -i ':170D '", 4))
-    }
+    fileprivate static func tapInAscolto() -> Bool { false }   // Lite: niente IM-TAP, mai in ascolto
 
     /// Su questo Mac c'è il guardiano di IM-TAP: un G3 appena acceso sta quasi certo per caricarla.
     private static let guardiano = FileManager.default.fileExists(atPath: NSHomeDirectory() + "/Library/LaunchAgents/com.imtap.boot.plist")
@@ -114,32 +111,3 @@ final class SorgenteAuto {
     }
 }
 
-/// Controlli mostrati nella tab Source (come su Windows): adb trovato, goggles sul cavo, IM-TAP in ascolto.
-/// Girano in un thread suo perché adb può metterci secondi; il pannello li legge sul thread principale.
-final class Diagnostica {
-    struct Stato: Equatable { var adb = false, goggles = false, imtap = false }
-    private let lucchetto = NSLock()
-    private var _stato = Stato()
-    private var _video = false            // video IM-TAP/Integra in arrivo: allora IM-TAP c'è di sicuro, niente adb
-    private var partito = false
-    var stato: Stato { lucchetto.lock(); defer { lucchetto.unlock() }; return _stato }
-    var videoImtap: Bool { get { lucchetto.lock(); defer { lucchetto.unlock() }; return _video } set { lucchetto.lock(); _video = newValue; lucchetto.unlock() } }
-    var cambiato: () -> Void = {}         // sul main
-    func accendi() {
-        lucchetto.lock(); let gia = partito; partito = true; lucchetto.unlock()
-        guard !gia else { return }
-        Thread.detachNewThread { [unowned self] in self.giro() }
-    }
-    private func giro() {
-        while true {
-            let adb = AdbIntegra() != nil
-            let c = SorgenteAuto.cavo()
-            let goggles = c.g3 || c.n3 || c.integra
-            let imtap = videoImtap ? true : (goggles && adb ? SorgenteAuto.tapInAscolto() : false)
-            let nuovo = Stato(adb: adb, goggles: goggles, imtap: imtap)
-            lucchetto.lock(); let cambia = nuovo != _stato; _stato = nuovo; lucchetto.unlock()
-            if cambia { DispatchQueue.main.async { [weak self] in self?.cambiato() } }
-            Thread.sleep(forTimeInterval: 2.5)
-        }
-    }
-}

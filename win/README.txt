@@ -1,5 +1,4 @@
-IM-LINK Win 0.14 by IMFPV - live video from DJI Goggles 3, N3 and Integra
-on a Windows PC
+IM-LINK Win 0.14 by IMFPV - live video from DJI Goggles 3 on a Windows PC
 
 FULL MANUAL: open "Manual.html" (double click; it opens in your browser).
 
@@ -16,12 +15,6 @@ Quick start (Windows 10 or 11, 64-bit):
    permission: choose Yes.
 4. Close DJI Fly on your phone. The video starts by itself.
 
-IM-TAP is a separate goggles modification that gives the drone's native
-video (H.264 or H.265, up to 60 Mbit/s, USB-C cable). IM-LINK only reads it.
-Without IM-TAP choose Video from > G3 · DJI liveview.
-N3 and Integra: only with IM-TAP, over the USB-C cable. Choose Video from >
-Auto (USB) and IM-LINK finds the goggles on the cable by itself (stock
-Goggles 3, Goggles 3 / N3 with IM-TAP, or Integra). See the manual.
 
 Keys: F full screen, Tab settings, O data, W OSD/Regia, U raw/output,
 R record, S save replay, Shift+S save clip, M slow-mo, B mark, L live.

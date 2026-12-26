@@ -1,15 +1,7 @@
 #include "pannello.h"
 #include "qr.h"
 #include "diretta.h"
-#include "ricevitore.h"
 
-namespace {
-const char *const kIndirizziTap[4] = { "auto", "192.168.60.2:5901", "192.168.2.1:5901", "127.0.0.1:5901" };
-int indiceTap(const std::string &a) {
-    for (int i = 0; i < 4; i++) if (a == kIndirizziTap[i]) return i;
-    return -1;
-}
-}  // namespace
 #include <commdlg.h>
 #include <shellapi.h>
 #include <algorithm>
@@ -91,7 +83,6 @@ bool Pannello::attivo(Id id) const {
     case kHdmiSorgente: return !imp.hdmiSchermo.empty();
     case kServizio: case kQualita: case kChiave: case kFormato: return !inDiretta;   // non si cambiano in onda
     case kMicVol: return !imp.mic.empty();
-    case kTapIndirizzo: return imp.imtap && !imp.integra && !imp.autoUsb;   // Integra e Auto: cavo USB-C, niente indirizzo
     case kMusicaVol: return !imp.musica.empty();
     default: return true;
     }
@@ -148,14 +139,7 @@ std::vector<std::wstring> Pannello::voci(Id id) const {
     case kHdmiSorgente: return { L"Output (clean, as set here)", L"Raw video (lowest delay)" };
     case kFinestra: return { L"OSD and Regia (W switches)", L"OSD only", L"Regia only" };
     // come il Mac (21 dic 2026): modello dei goggles · sorgente. La scelta si salva coi flag, non col nome.
-    case kSorgente: return { L"Auto (USB)", L"G3 \u00B7 DJI liveview", L"G3 / N3 \u00B7 IM-TAP", L"INTEGRA \u00B7 IM-TAP" };
-    case kTapIndirizzo: {
-        if (imp.autoUsb) return { L"USB-C cable" };                // Auto: solo cavo, mai un indirizzo Wi-Fi salvato
-        std::vector<std::wstring> v = { L"Auto (cable, Wi-Fi, adb)", L"192.168.60.2:5901 (USB-C cable)",
-                                        L"192.168.2.1:5901 (goggles Wi-Fi)", L"127.0.0.1:5901 (adb)" };
-        if (indiceTap(imp.imtapIndirizzo) < 0) v.push_back(std::wstring(imp.imtapIndirizzo.begin(), imp.imtapIndirizzo.end()));
-        return v;
-    }
+    case kSorgente: return { L"G3 \u00B7 DJI liveview" };   // Lite (Ivan, 26 dic 2026): solo Goggles 3 di serie
     case kServizio: return { kServizi[0].nome, kServizi[1].nome, kServizi[2].nome, kServizi[3].nome };
     case kQualita: {
         std::vector<std::wstring> v;
@@ -203,11 +187,7 @@ int Pannello::scelta(Id id) const {
     case kLogoImg: return imp.logoMio && !imp.logoFile.empty() ? 1 : 0;
     case kHdmiSorgente: return imp.hdmiUscita ? 0 : 1;
     case kFinestra: return std::clamp(imp.finestra, 0, 2);
-    case kSorgente: return imp.autoUsb ? 0 : imp.imtap ? (imp.integra ? 3 : 2) : 1;
-    case kTapIndirizzo: {
-        if (imp.autoUsb) return 0;
-        const int i = indiceTap(imp.imtapIndirizzo); return i < 0 ? 4 : i;
-    }
+    case kSorgente: return 0;
     case kServizio: return imp.servizio;
     case kQualita: for (int i = 0; i < 4; i++) if (kQualitaKbit[i] == imp.kbit) return i; return 2;
     case kMic: {
@@ -232,11 +212,11 @@ std::wstring Pannello::scegliFile(HWND f, int tipo) {
     o.hwndOwner = f;
     static const wchar_t *filtri[4] = { L"3D LUT (*.cube)\0*.cube\0", L"Images (PNG, JPG, BMP)\0*.png;*.jpg;*.jpeg;*.bmp\0",
                                         L"Audio (MP3, M4A, AAC, WAV, FLAC, OGG)\0*.mp3;*.m4a;*.aac;*.wav;*.flac;*.ogg\0",
-                                        L"Google\u2019s platform-tools zip, or adb.exe\0platform-tools*.zip;adb.exe\0All zip files\0*.zip\0" };
+                                      };
     static const wchar_t *titoli[4] = { L"Choose a 3D LUT (.cube) for the output video",
                                         L"Choose your logo. A PNG with a transparent background works best.",
                                         L"Choose music for the live stream (it loops)",
-                                        L"Choose the platform-tools zip you downloaded from Google" };
+                                      };
     o.lpstrFilter = filtri[tipo];
     o.lpstrFile = nome;
     o.nMaxFile = MAX_PATH;
@@ -255,12 +235,8 @@ int Pannello::scegli(HWND f, Id id, int k) {
     case kHdmiSorgente: imp.hdmiUscita = k == 0; break;
     case kFinestra: imp.finestra = k; if (k) imp.regia = k == 2; break;
     case kSorgente:
-        // 0 Auto (USB): finché Auto non vede goggles sul cavo resta la liveview DJI, solo sul cavo (come il Mac)
-        if (k == 0) { if (!imp.autoUsb) imp.applicaAuto(-1); imp.autoUsb = true; }
-        else { imp.autoUsb = false; imp.imtap = k >= 2; imp.integra = k == 3; }
-        integraScollega(false);                      // scegliendo la sorgente si ricollega
+        (void)k;                                     // una sola sorgente
         break;
-    case kTapIndirizzo: if (k < 4) imp.imtapIndirizzo = kIndirizziTap[k]; break;
     case kServizio: imp.servizio = std::clamp(k, 0, 3); break;
     case kQualita: imp.kbit = kQualitaKbit[std::clamp(k, 0, 3)]; break;
     case kMic:
@@ -340,15 +316,6 @@ const wchar_t *Pannello::aiuto(int x, int y) const {
     return nullptr;
 }
 
-bool Pannello::cliccabile(int x, int y) const {
-    if (x >= wContenuto_) {
-        for (const RECT &r : schede_) if (PtInRect(&r, POINT{ x, y })) return true;
-        return false;
-    }
-    if (y < altoSchede_) return false;
-    for (const Zona &z : zone_) if (z.attivo && z.tipo != testo && PtInRect(&z.r, POINT{ x, y })) return true;
-    return false;
-}
 
 bool Pannello::passa(int x, int y) {
     int n = -1;
@@ -405,7 +372,6 @@ int Pannello::mouse(HWND f, UINT msg, int x, int y, int ruota) {
             if (z.id == kLogo) imp.logo = !imp.logo;
             if (z.id == kObs) imp.obs = !imp.obs;
             if (z.id == kCondividi) return telefoni;
-            if (z.id == kTapAiuto) imp.tapAiuto = !imp.tapAiuto;
             return cambiate;
         case tendina: {
             const std::vector<std::wstring> v = voci(z.id);
@@ -433,27 +399,6 @@ int Pannello::mouse(HWND f, UINT msg, int x, int y, int ruota) {
             case kLogoScegli: return Azione(scegli(f, kLogoImg, int(voci(kLogoImg).size()) - 1) | ridisegna);
             case kIntero: return intero;
             case kCartella: return cartella;
-            case kPrendiAdb:
-                if (scaricoAdb() != 1 && MessageBoxW(f, L"IM-LINK downloads adb from Google (dl.google.com, 8 MB) and sets it up. Nothing to unzip or copy.\n\n"
-                        L"adb is free and is covered by Google\u2019s Android SDK terms:\ndeveloper.android.com/studio/terms\n\nDownload it now?",
-                        L"Install adb", MB_YESNO | MB_ICONQUESTION) == IDYES) scaricaAdb();
-                return ridisegna;
-            case kZipAdb: {
-                const std::wstring z1 = scegliFile(f, 3);
-                if (z1.empty()) return nulla;
-                const std::wstring e = installaAdb(z1);
-                if (!e.empty()) MessageBoxW(f, e.c_str(), L"IM-LINK Win", MB_OK | MB_ICONINFORMATION);
-                return ridisegna;
-            }
-            case kGuida: {
-                wchar_t e[MAX_PATH] = {};
-                if (!GetModuleFileNameW(nullptr, e, MAX_PATH)) return nulla;
-                std::wstring d(e);
-                d.resize(d.rfind(L'\\') + 1);
-                d += L"Manual.html";
-                ShellExecuteW(f, L"open", d.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-                return nulla;
-            }
             case kSupporto: ShellExecuteW(f, L"open", L"https://buymeacoffee.com/imfpv", nullptr, nullptr, SW_SHOWNORMAL); return nulla;
             case kRaw: imp.mostraUscita = false; return cambiate;
             case kOut: imp.mostraUscita = true; return cambiate;
@@ -629,94 +574,8 @@ Cartello Pannello::disegna(int w, int h, int dpi) {
     switch (std::clamp(imp.scheda, 0, kSchede - 1)) {
     case 0:                                          // Source
         gruppo(L"Video source");
-        rigaTendina(L"Video from", kSorgente, L"G3 \u00B7 DJI liveview: DJI Goggles 3, stock, about 10 Mbit/s, on Wi-Fi or USB-C. "
-                                              L"G3 / N3 \u00B7 IM-TAP: DJI Goggles 3 or N3 with the IM-TAP mod, native video up to 60 Mbit/s."
-                                              L" INTEGRA \u00B7 IM-TAP: DJI Goggles Integra with the IM-TAP mod (root) you installed yourself, "
-                                              L"on the USB-C cable. IM-LINK reads the fast USB video if IM-TAP offers it, otherwise it turns on "
-                                              L"the goggles\u2019 video dump through adb (keep the O4 at 25 Mbit/s or less) and turns it off when you change source."
+        rigaTendina(L"Video from", kSorgente, L"G3 \u00B7 DJI liveview: DJI Goggles 3, stock, about 10 Mbit/s, on Wi-Fi or USB-C."
                                               );
-        rigaTendina(L"Address", kTapIndirizzo, L"IM-TAP stream address. Auto tries the USB-C cable, the goggles’ Wi-Fi and adb "
-                                                L"(127.0.0.1, needs adb.exe).");
-        {
-        auto riga = [&](Id id, const wchar_t *t, const wchar_t *aiuto) {
-            bottone(id, { sx, y, sx + interno, y + k(26) }, t, kControllo, FW_NORMAL, aiuto);
-            y += k(26) + k(7);
-        };
-        auto bloccoAdb = [&] {
-            const int sc = scaricoAdb();
-            gruppo(sc == 1 ? L"Downloading adb from Google\u2026" : L"One thing is missing: adb (free)");
-            bottone(kPrendiAdb, { sx, y, sx + interno, y + k(32) }, sc == 1 ? L"Please wait\u2026" : L"Install adb", kControllo, FW_SEMIBOLD,
-                    L"Downloads it from Google (8 MB) and sets it up. Nothing to unzip or copy. You do it only once.");
-            y += k(32) + k(7);
-            if (sc >= 2) {
-                p.testo({ sx, y, sx + interno, y + k(34) }, sc == 2 ? L"No internet: Google can\u2019t be reached. Check the connection and try again."
-                                                                    : L"The download did not work. Try again, or choose the zip by hand.", 11, FW_NORMAL, kRosso, DT_WORDBREAK);
-                y += k(34) + k(5);
-            }
-            if (sc != 1) riga(kZipAdb, L"I already have Google\u2019s zip\u2026", L"Choose the platform-tools zip as it is, without unzipping it: IM-LINK does the rest.");
-        };
-        if (imp.imtap && imp.integra) {              // quello che serve e dove prenderlo
-            const int manca = integraManca();
-            // lista di controllo: verde solo quello che l'app ha visto davvero, grigio quello che non può ancora sapere
-            gruppo(L"Checked by IM-LINK");
-            static const struct { const wchar_t *nome, *si, *no, *boh, *aiuto; } kLista[4] = {
-                { L"adb on this PC", L"found", L"missing", L"checking\u2026", L"Google\u2019s free tool IM-LINK uses to talk to the goggles." },
-                { L"Goggles on the cable", L"connected", L"not found", L"not yet", L"The Integra must be on, with its USB-C cable in this PC." },
-                { L"IM-TAP on the goggles", L"installed", L"not found", L"not yet", L"The mod you install yourself on the Integra: IM-LINK only checks it is there." },
-                { L"Fast USB driver", L"working", L"optional", L"not yet", L"WinUSB, only for video above 25 Mbit/s. Without it the video uses adb. IM-LINK can check it only while IM-TAP is running on the goggles." },
-            };
-            for (int i = 0; i < 4; i++) {
-                const int s = integraControllo(i);
-                const COLORREF c = s == 1 ? RGB(0x32, 0xd7, 0x4b) : s == 2 ? (i == 3 ? kGiallo : kRosso) : kSpento;
-                const RECT r = { sx, y, sx + interno, y + k(20) };
-                zone_.push_back({ kSorgente, testo, r, false, kLista[i].aiuto });
-                p.testo({ sx, y, sx + k(18), y + k(20) }, s == 1 ? L"\u2713" : s == 2 ? (i == 3 ? L"!" : L"\u2717") : L"\u2022", 13, FW_BOLD, c, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
-                p.testo({ sx + k(24), y, sx + interno, y + k(20) }, kLista[i].nome, 12, FW_NORMAL, s ? kBianco : kSecondario, DT_SINGLELINE | DT_VCENTER);
-                p.testo(r, s == 1 ? kLista[i].si : s == 2 ? kLista[i].no : kLista[i].boh, 12, FW_SEMIBOLD, c, DT_SINGLELINE | DT_VCENTER | DT_RIGHT);
-                y += k(20) + k(3);
-            }
-            y += k(4);
-            if (manca == 1) {
-                bloccoAdb();
-            } else {
-                if (manca == 2) {
-                    // passi di Zadig, uno per riga: col mouse sopra c'è il dettaglio
-                    gruppo(L"Add the fast USB driver (once per PC)");
-                    auto passo = [&](const wchar_t *t, const wchar_t *aiuto) {
-                        const RECT r = { sx, y, sx + interno, y + k(18) };
-                        zone_.push_back({ kSorgente, testo, r, false, aiuto });
-                        p.testo(r, t, 12, FW_NORMAL, kBianco, DT_SINGLELINE | DT_VCENTER);
-                        y += k(18) + k(3);
-                    };
-                    passo(L"1. Turn the O4 off. Goggles on, cable in", L"Leave IM-LINK open on INTEGRA \u00B7 IM-TAP: Windows sees \u201CHaloOS video\u201D only while IM-LINK keeps IM-TAP running.");
-                    passo(L"2. Download Zadig and open it:", L"Zadig is a free program that adds the driver. Windows asks for permission: Yes.");
-                    riga(kPrendiDriver, L"Download Zadig", L"Opens zadig.akeo.ie in the browser.");
-                    passo(L"3. Options \u203A List All Devices", L"In Zadig\u2019s menu at the top. Leave \u201CIgnore Hubs or Composite Parents\u201D ticked.");
-                    passo(L"4. In the list choose HaloOS video", L"The USB ID must be 2CA3 0021. Do not touch the other goggles entries: changing their driver breaks adb. Not in the list? Check step 1.");
-                    passo(L"5. WinUSB on the right, Install Driver", L"The box to the right of the green arrow must say WinUSB. It can take a few minutes. Then close Zadig.");
-                    passo(L"6. Wait for \u201CReady\u201D, then turn on the O4", L"IM-LINK moves to the fast USB by itself. If nothing changes in 30 seconds press Disconnect goggles, wait, then Connect goggles.");
-                    y += k(4);
-                    riga(kGuida, L"Read the guide (and how to undo it)", L"Opens the Manual: section 13, WinUSB driver.");
-                }
-                gruppo(L"If the video stops");
-                riga(kRegistroApp, L"Open the log", L"What happened, second by second. Send a screenshot of it.");
-            }
-        }
-        if (imp.imtap && !imp.integra) {             // G3: il watchdog IM-TAP di questo PC
-            gruppo(L"IM-TAP on this PC");
-            // niente spunta (come il Mac): IM-LINK avvia da solo il watchdog IM-TAP installato e lo ferma cambiando sorgente
-            {
-                const int s = tapG3Stato();
-                static const wchar_t *const kDice[8] = { L"Starting\u2026", L"\u2713 IM-TAP is running", L"IM-TAP is not installed on this PC",
-                                                         L"\u2713 IM-TAP is already running", L"IM-TAP stopped: open the log", L"adb is missing",
-                                                         L"Waiting for the G3 or N3 on the cable", L"Integra on the cable: IM-TAP kept off" };
-                p.testo({ sx, y, sx + interno, y + k(20) }, kDice[std::clamp(s, 0, 7)], 12, FW_SEMIBOLD, s == 1 || s == 3 ? RGB(0x32, 0xd7, 0x4b) : s == 0 || s == 6 ? kSecondario : kGiallo, DT_SINGLELINE | DT_VCENTER);
-                y += k(20) + k(7);
-                if (s == 5) bloccoAdb();
-                else if (s == 1 || s == 4) riga(kRegistroApp, L"Open the IM-TAP log", L"What the IM-TAP watchdog is doing.");
-            }
-        }
-        }
         // come IM-LINK Mac (menu e finestra About): solo se l'utente lo preme, niente che si apra da solo
         gruppo(L"Support");
         p.testo({ sx, y, sx + interno, y + k(48) }, L"IM-LINK is free, but new goggles to test cost money. If you like it, you can buy me a coffee.", 12, FW_NORMAL, kSecondario, DT_WORDBREAK);
@@ -781,7 +640,7 @@ Cartello Pannello::disegna(int w, int h, int dpi) {
         rigaCursore(L"Strength", kIntensita, L"%.0f%%", 100, L"More strength = more crop = bigger shakes corrected.");
         gruppo(L"Lens and framing");
         rigaCasella(kFish, L"Correct the lens (fisheye)", imp.fisheye,
-                    L"Straightens fisheye video such as IM-TAP native video. The DJI liveview is already straight: leave it off.");
+                    L"Straightens fisheye video. The DJI liveview is already straight: usually leave it off.");
         rigaCursore(L"Lens FOV", kCampo, L"%.0f°", 1);
         rigaCursore(L"Zoom", kZoom, L"%.2f×", 1);
         rigaTendina(L"Format", kFormato);

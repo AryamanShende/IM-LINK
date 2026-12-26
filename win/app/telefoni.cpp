@@ -13,8 +13,8 @@ extern "C" {
 }
 
 namespace {
-constexpr int kPortaBase = 8080, kLarghezza = 640;   // come il Mac dal 25 dic: più leggero, sta dentro il Wi-Fi
-constexpr double kFpsMax = 30, kQualita = 0.5;
+constexpr int kPortaBase = 8080, kLarghezza = 960;   // come il Mac dal 26 dic: qualità rialzata (i disturbi erano radio, non di peso)
+constexpr double kFpsMax = 30, kQualita = 0.6;
 
 /// Pagina per il telefono: video a tutto schermo, si ricollega da sola se il PC sparisce un momento (come il Mac).
 const char kPagina[] = R"(<!DOCTYPE html>
@@ -55,7 +55,7 @@ void rispondi(SOCKET c, const char *stato, const char *tipo, const std::string &
     if (mandaTutto(c, h.data(), h.size())) mandaTutto(c, corpo.data(), corpo.size());
 }
 
-/// NV12 o YUV 4:2:0 planare (BT.709, gamma video) → BGR 24 bit, ridotta a larghezza ≤ 640.
+/// NV12 o YUV 4:2:0 planare (BT.709, gamma video) → BGR 24 bit, ridotta a larghezza ≤ kLarghezza.
 /// Planare: le immagini rivedute, decodificate dal replay.
 std::vector<uint8_t> bgr(const AVFrame *f, int &w, int &h, int &passo) {
     const double k = std::min(1.0, double(kLarghezza) / std::max(1, f->width));

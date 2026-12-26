@@ -38,11 +38,6 @@ public:
     bool inDiretta = false, inOnda = false;      // diretta avviata / trasmette davvero
     std::wstring statoDiretta = L"Off";
     float livello = 0;                           // audio della diretta, 0…1
-    /// Sorgente scelta dalla barra dei menu (stesse voci del pannello).
-    bool cliccabile(int x, int y) const;
-    std::vector<std::wstring> sorgenti() const { return voci(kSorgente); }
-    int sorgente() const { return scelta(kSorgente); }
-    void scegliSorgente(HWND f, int k) { scegli(f, kSorgente, k); }
     /// w comprende la colonna di icone; col pannello chiuso si disegna solo quella.
     Cartello disegna(int w, int h, int dpi);
     /// Mouse nelle coordinate del pannello. ruota: scatti della rotella (WM_MOUSEWHEEL). Ritorna Azione.
@@ -55,9 +50,9 @@ private:
     enum Id {
         kRec, kSalva, kRaw, kOut, kIntero, kRegistra, kReplay, kStab, kIntensita, kFish, kCampo, kZoom, kFormato,
         kInquadra, kLum, kCon, kSat, kAzzera, kLut, kLutForza, kLogo, kAngolo, kLogoImg, kLogoDim, kObs, kHdmi,
-        kHdmiSorgente, kVai, kSorgente, kTapIndirizzo, kServizio, kChiave, kQualita, kMic, kMicVol, kMusica, kMusicaVol,
+        kHdmiSorgente, kVai, kSorgente,
+        kServizio, kChiave, kQualita, kMic, kMicVol, kMusica, kMusicaVol,
         kRallenty, kLogoScegli, kFinestra, kCartella, kSupporto, kCondividi, kCentra,
-        kPrendiAdb, kZipAdb, kPrendiDriver, kGuida, kRegistroApp, kTapAiuto,
     };
     enum Tipo { pulsante, casella, tendina, cursore, testo };   // testo: solo per il suggerimento
     struct Zona { Id id; Tipo tipo; RECT r; bool attivo; const wchar_t *aiuto; };

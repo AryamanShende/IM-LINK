@@ -74,12 +74,6 @@ Impostazioni Impostazioni::carica() {
     i.obs = num("obs", 1) != 0;
     i.hdmiSchermo = txt("hdmiSchermo");
     i.hdmiUscita = num("hdmiUscita", 1) != 0;
-    i.imtap = num("imtap", 0) != 0;
-    i.imtapIndirizzo = utf8(txt("imtapIndirizzo"));
-    if (i.imtapIndirizzo.empty()) i.imtapIndirizzo = "auto";
-    i.integra = num("integra", 0) != 0;
-    i.tapAiuto = num("tapAiuto", 0) != 0;
-    i.autoUsb = num("auto", 0) != 0;     // assente (chi aveva già una scelta): la tiene. Chi installa nuovo parte da Auto
     i.servizio = int(limita(num("servizio", 0), 0, 3));
     i.kbit = int(num("kbit", 6000));
     if (i.kbit != 3000 && i.kbit != 4500 && i.kbit != 6000 && i.kbit != 9000) i.kbit = 6000;
@@ -117,10 +111,6 @@ void Impostazioni::salva() const {
             luminosita, contrasto, saturazione, utf8(lut).c_str(), lutForza);
     fprintf(f, "registra=%d\nreplay=%d\nmostraUscita=%d\n", registra, replay, mostraUscita);
     fprintf(f, "obs=%d\nhdmiSchermo=%s\nhdmiUscita=%d\n", obs, utf8(hdmiSchermo).c_str(), hdmiUscita);
-    fprintf(f, "imtap=%d\nimtapIndirizzo=%s\n", imtap, imtapIndirizzo.c_str());
-    fprintf(f, "integra=%d\n", integra);
-    fprintf(f, "tapAiuto=%d\n", tapAiuto);
-    fprintf(f, "auto=%d\n", autoUsb);
     fprintf(f, "servizio=%d\nkbit=%d\nserverMio=%s\nmic=%s\nmicVol=%.2f\nmusica=%s\nmusicaVol=%.2f\n", servizio, kbit,
             utf8(serverMio).c_str(), utf8(mic).c_str(), micVol, utf8(musica).c_str(), musicaVol);
     fprintf(f, "pannello=%d\nsezione=%d\nosd=%d\n", pannello, scheda, osd);

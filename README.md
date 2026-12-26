@@ -5,8 +5,8 @@
 <h1 align="center">IM-LINK</h1>
 
 <p align="center">
-  <b>Live video from DJI goggles on your computer.</b><br>
-  Goggles 3 · N3 · Integra — Wi-Fi or USB-C · record · replay · slow-mo · QR to phones · OBS · live streaming · HDMI
+  <b>Live video from your DJI Goggles 3 on your computer.</b><br>
+  Wi-Fi or USB-C · record · replay · slow-mo · QR to phones · OBS · live streaming · HDMI
 </p>
 
 <p align="center">
@@ -29,16 +29,6 @@
 
 ![IM-LINK with the live view of a DJI Goggles 3](docs/cover.png)
 
-<table>
-  <tr>
-    <td><img src="docs/img/slide-02.jpg" alt="Connect"></td>
-    <td><img src="docs/img/slide-03.jpg" alt="IM-TAP"></td>
-    <td><img src="docs/img/slide-04.jpg" alt="Record and replay"></td>
-    <td><img src="docs/img/slide-06.jpg" alt="Look and logo"></td>
-    <td><img src="docs/img/slide-07.jpg" alt="Live, OBS, TV"></td>
-  </tr>
-</table>
-
 ## Download
 
 | | Version | Download | Needs |
@@ -49,10 +39,9 @@
 
 All versions: [Releases](../../releases).
 
-> **New in 0.14** — more goggles and a bigger toolbox:
-> **N3 and Integra** support (these **require [IM-TAP](https://github.com/IMFPV/IM-TAP) v1.78 or later** installed on the goggles), **Auto (USB)** source that picks the right goggles by itself,
-> **share the live video to phones with a QR code**, the **Control Room** view with a replay strip
-> (10/20/30/60 s, save clip), and a redesigned side panel. See [all changes](../../releases/tag/mac-v0.14).
+> **New in 0.14** — a fresh look and sharing to phones:
+> a **redesigned side panel**, **share the live video to phones with a QR code**, and the
+> **Control Room** view with a replay strip (10/20/30/60 s, save clip). See [all changes](../../releases/tag/mac-v0.14).
 >
 > If something doesn't work on your setup, or you have ideas and requests, please open an
 > [Issue](../../issues) or write to [@\_ivanmole\_](https://www.instagram.com/_ivanmole_/) on Instagram.
@@ -95,7 +84,7 @@ Manual: **Manual.html** inside the zip (opens in your browser). More in [win/REA
 
 ## Connect the goggles
 
-Turn on the goggles and the drone, close DJI Fly on your phone, then pick one:
+Turn on the Goggles 3 and the drone, close DJI Fly on your phone, then pick one:
 
 | | Wi-Fi | USB-C cable |
 |---|---|---|
@@ -113,8 +102,7 @@ Same features on Mac and Windows.
 
 <img src="docs/img/panel.png" width="230" align="right" alt="IM-LINK side panel">
 
-- **Video source**: **Auto (USB)** picks the right goggles on the cable by itself
-  (stock Goggles 3, Goggles 3 / N3 with IM-TAP, or Integra). For Wi-Fi, choose *DJI liveview*.
+- **Video source**: **Auto (USB)** for stock Goggles 3 on the cable, or **DJI liveview** for Wi-Fi.
 - **R** records, **S** saves the last seconds as a replay (**10, 20, 30 or 60 s**).
   Files go to *Movies › IM-LINK Mac* on Mac, *Videos › IM-LINK Win* on Windows.
 - **M** slow-mo: the last seconds again in slow motion, in the window, OBS and the live stream.
@@ -138,24 +126,11 @@ Same features on Mac and Windows.
 
 ## Video quality
 
-- **Stock DJI Goggles 3**: the DJI "Share Liveview" stream, about **10 Mbit/s**. Works as it is,
-  nothing to install on the goggles. Choose **DJI liveview** as video source.
-- **[IM-TAP](https://github.com/IMFPV/IM-TAP)** (a separate goggles modification, not part of IM-LINK — **optional on Goggles 3, but required for N3 and Integra**; install **v1.78 or later**) on **Goggles 3, N3 or Integra**: the drone's native video,
-  **H.264 or H.265** depending on the O4 video mode (4K 60 → H.264, 1080p 100 → H.265), 1440×1080,
-  up to **100 fps** and over **60 Mbit/s**, no OSD, **over the USB-C cable only**. IM-LINK recognizes the codec by itself.
-  IM-LINK only reads that stream, and can record the **original file bit-exact**, without re-encoding.
-  IM-TAP video is fisheye: **Correct the lens** in the panel straightens it. The DJI liveview is already
-  straight, so leave that off with stock goggles.
-- **Integra**: with IM-TAP over the USB-C cable (choose the *Integra* source, or let *Auto* find it).
-
-> **N3 and Integra have no stock DJI liveview**: they work **only with [IM-TAP](https://github.com/IMFPV/IM-TAP) (v1.78 or later)** over the USB-C cable. Install IM-TAP on the goggles first, then choose *G3 / N3 · IM-TAP* or *Integra* (or let *Auto* find them). Without IM-TAP, only stock Goggles 3 (DJI liveview) work.
-
-> **IM-TAP disclaimer.** IM-TAP is a separate, experimental project. It is a root modification of the goggles:
-> using it is at your own risk. It may void your warranty and could damage the device.
-> IMFPV accepts no responsibility for any damage or loss.
-> IM-LINK itself works with stock goggles and never changes anything on them.
+- **DJI Goggles 3**: the DJI "Share Liveview" stream, about **10 Mbit/s**, over Wi-Fi or the USB-C cable.
+  Works as it is, nothing to install on the goggles. Choose **Auto (USB)** on the cable or **DJI liveview** on Wi-Fi.
 
 > Always fly with the goggles: the computer picture is for watching, recording and streaming.
+> IM-LINK works with stock goggles and never changes anything on them.
 
 ## Troubleshooting
 
@@ -167,26 +142,17 @@ Quick fixes below; full list in the **[FAQ & Troubleshooting](docs/FAQ.md)** (En
 
 **No video / goggles not detected.**
 - Turn the goggles and the drone on, and **close DJI Fly** on your phone.
-- Use a **USB-C *data* cable** (some cables are charge-only), and on Goggles 3 turn on **Settings › About › OTG Wired Connection to Computer**.
+- Use a **USB-C *data* cable** (some cables are charge-only), and turn on **Settings › About › OTG Wired Connection to Computer**.
 - Pick the right **source**: *Auto (USB)* over the cable, or *DJI liveview* for Wi-Fi.
 - *Mac*: if asked for **local network** access, click **Allow**.
 
 **Share to phones (QR) doesn't work.** The phone must be on the **same Wi-Fi** as the computer. On Windows, allow IM-LINK through the **firewall** the first time (choose *Allow*).
 
-**Using [IM-TAP](https://github.com/IMFPV/IM-TAP) and it says *"ADB not found"* or *"missing PyUSB"*.** Run **Prepare Mac** (or *Prepare Windows*) in IM-TAP. On Mac this needs **[Homebrew](https://brew.sh)** already installed — IM-TAP doesn't install it for you; the commands are standard and safe to re-run:
-```bash
-brew install python libusb
-brew install --cask android-platform-tools
-python3 -m pip install --break-system-packages pyusb
-```
-
-**IM-TAP video stutters at 100 fps.** At 1080p 100 the O4 sends H.265, decoded in software — it's CPU heavy. Close other heavy apps, or set the O4 to a lower bitrate (around 20–25 Mbit/s).
-
 **Still stuck?** Open an [Issue](../../issues) or write to [@\_ivanmole\_](https://www.instagram.com/_ivanmole_/).
 
 ## Tested with
 
-DJI **Goggles 3** (firmware 01.00.14.00 and 01.00.16.00), **N3** and **Integra**, with O4 air units,
+DJI **Goggles 3** (firmware 01.00.14.00 and 01.00.16.00) with O3/O4 air units,
 on a Mac with Apple Silicon and a Windows 11 PC. Other goggles have not been tested.
 DJI firmware updates can change how the goggles share video.
 

@@ -11,9 +11,12 @@ PRIVATE=()
 # le toglie comunque dal pubblico, ma non si compilano finché il NOME è qui. Per riaccenderle, togliere il NOME.
 # HALOUSB (sorgente G2 · HALO): spenta il 23 dic 2026, Ivan non ha i G2 e non li ha provati (fuorviante nel menu).
 # TCPLIBERO (voce "ANY · Other mod (TCP)"): spenta il 23 dic 2026, sorgente generica di prova non usata nel flusso normale (fuorviante nel menu).
+# LICENZA (verifica chiave Gumroad per il Pro): compilata SOLO con --pro, così la build di rilascio Pro ha il
+# controllo chiave mentre la build giornaliera di Ivan (./costruisci.sh) e la Lite (--pubblica) ne restano libere.
 DISATTIVE=("HALOUSB" "TCPLIBERO")
-DMG=0; PUBBLICA=0
-for a in "$@"; do case "$a" in --dmg) DMG=1 ;; --pubblica) PUBBLICA=1 ;; esac; done
+DMG=0; PUBBLICA=0; PRO=0
+for a in "$@"; do case "$a" in --dmg) DMG=1 ;; --pubblica) PUBBLICA=1 ;; --pro) PRO=1 ;; esac; done
+[ $PRO = 0 ] && DISATTIVE+=("LICENZA")
 EXTRA=(); FLAG=()
 if [ $PUBBLICA = 0 ]; then
   for p in ${PRIVATE[@]+"${PRIVATE[@]}"}; do
@@ -73,7 +76,7 @@ clang -c -O2 -Wall -fobjc-arc -mmacosx-version-min=14.0 usb.m -o "$T/usb.o"
 # -Onone di proposito: con -O (Swift 5.8) il thread di decodifica restava fermo in attesa e
 # il video non partiva. Il lavoro pesante è in libavcodec e decoder.c, già ottimizzati.
 swiftc -Onone -target "$(uname -m)-apple-macos14.0" -import-objc-header ponte.h \
-  Rtmp.swift Audio.swift Diretta.swift Ricevitore.swift Registratore.swift RegNativo.swift Impostazioni.swift Uscita.swift Replay.swift Rallenty.swift Regia.swift RegFinestra.swift Pannello.swift UsbVeloce.swift SorgenteIntegra.swift SorgenteAuto.swift Semaforo.swift Fianco.swift Animazione.swift Apertura.swift SchermoEsterno.swift Condivisione.swift ${EXTRA[@]+"${EXTRA[@]}"} main.swift ${FLAG[@]+"${FLAG[@]}"} "$T"/*.o -L"$FF/lib" -lavcodec -lavutil -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
+  Rtmp.swift Audio.swift Diretta.swift Ricevitore.swift Registratore.swift RegNativo.swift Impostazioni.swift Uscita.swift Replay.swift Rallenty.swift Regia.swift RegFinestra.swift Pannello.swift SorgenteAuto.swift Semaforo.swift Fianco.swift Animazione.swift Apertura.swift SchermoEsterno.swift Condivisione.swift ${EXTRA[@]+"${EXTRA[@]}"} main.swift ${FLAG[@]+"${FLAG[@]}"} "$T"/*.o -L"$FF/lib" -lavcodec -lavutil -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
   -framework IOSurface -framework OpenGL -framework Metal -framework VideoToolbox -framework MetalKit -framework IOUSBHost -framework IOKit -o "$T/IM-LINK-Mac"
 
 mkdir "$T/i.iconset"

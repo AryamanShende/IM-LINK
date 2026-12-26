@@ -28,7 +28,6 @@
 #include "regia.h"
 #include "registratore.h"
 #include "regfinestra.h"
-#include "regnativo.h"
 #include "ricevitore.h"
 #include "rivedi.h"
 #include "schermo.h"
@@ -88,12 +87,10 @@ void consegnaRivedi(const AVFrame *f) {
     }
     SetEvent(g_sveglia);
 }
-RegNativo g_regN;                        // IM-TAP: originale copiato senza ricompressione
+bool origRec() { return false; }         // registrazione dell'originale: solo nella build completa
+double origSec() { return 0; }
 std::atomic<double> g_nascondiFino{ 0 }; // ricollegamento chiesto: lo schermo resta sull'ultima immagine buona
-std::atomic<double> g_tapAspettaIrap{ 0 }; // IM-TAP: fino a quest'ora (o al primo IRAP) le immagini non si mostrano
 Ricevitore *g_rx = nullptr;
-bool g_tapProva = false;                 // solo prove: --imtap HOST:PORTA
-std::string g_tapIndirizzo;
 Diretta g_diretta;                       // diretta RTMP (uscita + audio)
 ImpAudio audioDa(const Impostazioni &i) { return ImpAudio{ i.mic, i.micVol, i.musica, i.musicaVol }; }
 
@@ -141,17 +138,15 @@ struct Scritte {
     std::wstring testo, avviso;
     bool persiTanti = false;
     int w = 0, h = 0, dpi = 96;
-    std::wstring tap;                    // IM-TAP: indirizzo provato; vuoto = liveview DJI
     std::wstring nota;                   // spiegazione in più dal ricevitore
-    bool n3 = false;                     // Goggles N3 sul cavo (non hanno la liveview DJI)
     bool pronto = false;                 // "pronti: accendi la O4" che regge da almeno 4 s (FiltroStato)
     bool riaggancio = false;             // il video c'era e il collegamento è caduto: la O4 è accesa, magari in volo
     int luce = 0;                        // semaforo: 0 spento, 1 rosso, 2 giallo, 3 verde (vedi luceAttesa)
     std::wstring luceTesto;
     std::wstring modello;                // goggles sul cavo, sotto il disegno
-    bool g3Cavo = false;                 // Goggles 3 sul cavo (non N3)
+    bool g3Cavo = false;                 // Goggles 3 sul cavo
     bool operator==(const Scritte &o) const {
-        return luce == o.luce && luceTesto == o.luceTesto && modello == o.modello && g3Cavo == o.g3Cavo && pronto == o.pronto && riaggancio == o.riaggancio && tap == o.tap && nota == o.nota && stato == o.stato && rec == o.rec && avviso == o.avviso && cavo == o.cavo && permesso == o.permesso && n3 == o.n3 && testo == o.testo && persiTanti == o.persiTanti && w == o.w && h == o.h && dpi == o.dpi;
+        return luce == o.luce && luceTesto == o.luceTesto && modello == o.modello && g3Cavo == o.g3Cavo && pronto == o.pronto && riaggancio == o.riaggancio && nota == o.nota && stato == o.stato && rec == o.rec && avviso == o.avviso && cavo == o.cavo && permesso == o.permesso && testo == o.testo && persiTanti == o.persiTanti && w == o.w && h == o.h && dpi == o.dpi;
     }
 };
 
@@ -195,28 +190,15 @@ const wchar_t *const kAccendi = L"Ready. Turn on the O4", *const kAspetta = L"Ge
 
 /// Nome dei goggles sul cavo da mostrare sotto il disegno (SorgenteAuto.swift del Mac). Vuoto = niente sul cavo.
 std::wstring nomeGoggles(int g) {
-    if ((g & kAltri) && (g & (kG3 | kN3))) return L"2 goggles connected";
-    if (g & kAltri) return L"Goggles Integra";
-    return g & kN3 ? L"Goggles N3" : g & kG3 ? L"Goggles 3" : g ? L"DJI goggles" : L"";
+    return g & kG3 ? L"Goggles 3" : g ? L"DJI goggles" : L"";
 }
 
 /// La luce, già filtrata da FiltroStato: il rosso solo dopo 5 s senza goggles sul cavo, il verde solo se regge da 4 s,
 /// e se il video c'era e il collegamento è caduto mai "spegni" o "accendi" (giallo "Reconnecting").
 /// `staccati`: nessun goggles sul cavo da almeno 5 s.
-std::pair<int, const wchar_t *> luceAttesa(const Statistiche &s, const FiltroStato::Esito &e, bool staccati, bool n3) {
+std::pair<int, const wchar_t *> luceAttesa(const Statistiche &, const FiltroStato::Esito &e, bool staccati) {
     if (e.stato == Stato::video) return { 0, L"" };
-    if (s.imtapDove.rfind("INTEGRA", 0) == 0) {
-        if (s.imtapDove == "INTEGRA off") return { 0, L"" };
-        if (e.riaggancio) return { 2, kRiprende };
-        if (!staccati && s.nota.find("started mid-stream") != std::string::npos) return { 2, kRiaccendi };
-        if (s.stato == Stato::attesa) return e.pronto ? std::make_pair(3, kAccendi) : std::make_pair(2, kAspetta);
-        if (staccati) return { 1, kStaccati };
-        // appena attaccati adb non risponde ancora: non è un guasto
-        const bool ok = s.nota.empty() || s.nota.find("don't answer") != std::string::npos || s.nota.find("disconnected") != std::string::npos;
-        return ok ? std::make_pair(2, kAspetta) : std::make_pair(1, kControlla);
-    }
     if (e.riaggancio) return { 2, kRiprende };
-    if (n3) return { 1, kControlla };                 // N3 senza IM-TAP: niente liveview DJI, lo spiega il testo sotto
     if (e.pronto) return { 3, kAccendi };
     if (e.stato == Stato::senzaRete && staccati) return { 1, kStaccati };
     return { 2, kAspetta };
@@ -226,66 +208,7 @@ std::pair<int, const wchar_t *> luceAttesa(const Statistiche &s, const FiltroSta
 attesa::Testi testiAttesa(const Scritte &s) {
     attesa::Testi x;
     x.colore = kGiallo;
-    if (s.tap.rfind(L"INTEGRA", 0) == 0) {
-        x.colore = s.stato == Stato::senzaRete ? kRosso : kGiallo;
-        x.titolo = s.stato == Stato::senzaRete ? L"Waiting for the Integra video" : L"Integra connected: waiting for video\u2026";
-        x.aiuto = L"Plug the Integra (with IM-TAP) into the PC with the USB-C cable with the O4 OFF, and turn the O4 on last, when IM-LINK says it is ready. IM-LINK reads the fast USB "
-                  L"video, or turns on the goggles\u2019 video dump and reads it through adb (needs adb.exe). "
-                  L"To go back to the normal DJI video choose Video source \u203A G3 \u00B7 DJI liveview in the panel.";
-        if (s.nota == L"MISSING adb") {
-            x.titolo = L"One thing is missing: adb";
-            x.aiuto = L"Press \u201CInstall adb\u201D on the right (Tab key if you closed the panel): IM-LINK downloads it from Google and sets it up.\n\n"
-                      L"Nothing to unzip, nothing to copy. You do it only once.";
-        } else if (s.stato == Stato::senzaRete && s.nota.find(L"don't answer") != std::wstring::npos) {
-            x.titolo = L"Connect the Integra";
-            x.aiuto = L"Turn the goggles on, with the O4 off, and plug their USB-C cable into this PC. IM-LINK finds them by itself.\n\n"
-                      L"Already plugged in? Unplug and replug the cable, or restart the goggles.";
-        } else if (s.nota.find(L"two goggles") != std::wstring::npos) {
-            x.titolo = L"Two goggles are connected";
-            x.aiuto = L"Unplug the ones you are not using. IM-LINK sends nothing to the goggles until only the Integra is on the cable.";
-        } else if (s.nota.find(L"not an Integra") != std::wstring::npos) {
-            x.titolo = L"These are not the Integra";
-            x.aiuto = L"For the G3 or N3 choose Video source \u203A G3 / N3 \u00B7 IM-TAP. For the Integra, unplug these and plug in the Integra. IM-LINK has sent nothing to these goggles.";
-        } else if (!s.nota.empty()) x.aiuto += L"\n\n" + s.nota;
-        // come sul Mac: cosa fare adesso, nel titolo. L'O4 va accesa per ultima.
-        if (s.riaggancio && s.tap != L"INTEGRA off") {
-            // Il video c'era e il cavo è caduto o appena tornato: la O4 è accesa e magari in volo. Né spegnerla né
-            // accenderla (Mac, 24 dic 2026): con IM-TAP 0.1.40 o successiva il video riparte da solo.
-            x.colore = kGiallo;
-            x.titolo = L"Reconnecting: leave the O4 on";
-            x.aiuto = L"The video was running and the goggles\u2019 connection dropped for a moment. IM-LINK picks it up again by itself: "
-                      L"keep the cable plugged in. Nothing to do on the drone.";
-        } else if (s.tap == L"INTEGRA off") {
-            const bool ok = s.nota == L"SAFE";
-            x.colore = kGiallo;
-            x.titolo = ok ? L"You can unplug the goggles now" : L"Disconnecting the goggles\u2026";
-            x.aiuto = ok ? L"The Integra is back to normal. To use it here again, press Connect goggles at the top, next to Source."
-                         : L"Keep the cable plugged in.\n\n" + s.nota;
-        } else if (s.stato == Stato::attesa && s.pronto) {
-            x.titolo = L"Ready: turn on the O4";
-            x.aiuto = L"If the O4 is already on, turn it off, wait 5 seconds and turn it on again.";
-        } else if (s.stato == Stato::attesa) {
-            x.titolo = L"Getting the Integra ready\u2026";
-            x.aiuto = L"Keep the O4 off for now: it takes about 20 seconds.";
-            if (!s.nota.empty()) x.aiuto += L"\n\n" + s.nota;
-        }
-    } else
-    if (s.tap.empty() && s.n3 && s.stato != Stato::video) {
-        // Gli N3 non hanno la liveview DJI: niente Share Liveview, e sul cavo la porta 9003 non risponde (sessione N3, 22 dic 2026)
-        x.colore = kRosso;
-        x.titolo = L"Goggles N3 have no DJI liveview: use IM-TAP";
-        x.aiuto = L"The Goggles N3 don\u2019t have Share Liveview, and their USB-C cable gives no DJI video. With IM-TAP installed on the N3, "
-                  L"choose Video source \u203A G3 / N3 \u00B7 IM-TAP in the panel and keep the address Auto.";
-    } else if (!s.tap.empty() && s.stato == Stato::senzaRete) {
-        x.colore = kRosso;
-        x.titolo = L"Waiting for the IM-TAP stream";
-        x.aiuto = L"IM-TAP must be running on the goggles. Address “Auto” tries the USB-C cable (192.168.60.2:5901), "
-                  L"the goggles’ Wi-Fi (192.168.2.1:5901) and adb (127.0.0.1:5901: needs adb.exe, the app runs adb forward by itself). "
-                  L"To go back to the normal DJI video choose Video source › DJI liveview in the panel.\n\nNo stream on " + s.tap;
-    } else if (!s.tap.empty() && s.stato == Stato::attesa) {
-        x.titolo = L"IM-TAP connected: waiting for video…";
-        x.aiuto = L"The goggles’ IM-TAP answered. The picture starts with the next key frame.";
-    } else if (s.cavo == Cavo::senzaIndirizzo) {
+    if (s.cavo == Cavo::senzaIndirizzo) {
         x.titolo = L"USB cable found: setting it up";
         x.aiuto = s.permesso == 2
             ? L"The PC needs the address 192.168.60.1 on the goggles’ cable connection, and Windows must allow it. "
@@ -306,24 +229,23 @@ attesa::Testi testiAttesa(const Scritte &s) {
         x.aiuto = L"Turn Share Liveview off and on again on the goggles, then reconnect the Wi‑Fi.";
     }
     // Come il Mac: il testo segue la luce filtrata, niente "Plug in the goggles" mentre si stanno solo ricollegando.
-    // Restano i casi solo di Windows (permesso per l'indirizzo del cavo) e gli N3 senza IM-TAP.
-    const bool integraQui = s.tap.rfind(L"INTEGRA", 0) == 0;
-    if (s.luce && s.cavo != Cavo::senzaIndirizzo && !s.n3) {
+    // Restano i casi solo di Windows (permesso per l'indirizzo del cavo).
+    const bool cavoSpeciale = false;
+    if (s.luce && s.cavo != Cavo::senzaIndirizzo) {
         if (s.luceTesto == kRiprende) {
             x.colore = kGiallo;
             x.titolo = L"Reconnecting to the goggles…";
             x.aiuto = L"The video comes back by itself in a few seconds.";
-        } else if (s.luceTesto == kAspetta && !integraQui) {
+        } else if (s.luceTesto == kAspetta && !cavoSpeciale) {
             x.colore = kGiallo;
             x.titolo = L"Getting the goggles ready…";
             x.aiuto = L"The light turns green when it’s time to turn on the O4.";
-            if (s.g3Cavo && s.tap.empty())
+            if (s.g3Cavo)
                 x.aiuto += L" On stock Goggles 3 turn on Settings › About › OTG Wired Connection to Computer and Share Liveview.";
-        } else if (s.luceTesto == kAccendi && !integraQui) {
+        } else if (s.luceTesto == kAccendi && !cavoSpeciale) {
             x.colore = kGiallo;
             x.titolo = L"Waiting for video";
             x.aiuto = L"The video starts by itself a few seconds after the O4 links.";
-            if (s.tap.empty())               // DJI liveview (non IM-TAP): senza Share Liveview il video non arriva mai (Mac, 25 dic 2026)
                 x.aiuto += L" On stock Goggles 3 make sure Share Liveview is on (and OTG Wired Connection to Computer, if you use the USB-C cable).";
         }
     }
@@ -456,8 +378,8 @@ void disegno(Ricevitore *rx) {
         // Schermo acceso e PC sveglio solo mentre arriva il video.
         if ((s.stato == Stato::video) != (stato == Stato::video))
             SetThreadExecutionState(ES_CONTINUOUS | (s.stato == Stato::video ? ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED : 0));
-        const bool integraQui = s.imtapDove.rfind("INTEGRA", 0) == 0;
-        const bool prontoGrezzo = integraQui ? s.stato == Stato::attesa && s.nota.find(" ready. ") != std::string::npos
+        const bool cavoSpeciale = false;
+        const bool prontoGrezzo = cavoSpeciale ? s.stato == Stato::attesa && s.nota.find(" ready. ") != std::string::npos
                                              : s.pronto && s.stato != Stato::senzaRete && s.stato != Stato::video;
         esito = filtro.passo(s.stato, fps > 0.5, prontoGrezzo, ora);
         stato = esito.stato;
@@ -467,8 +389,7 @@ void disegno(Ricevitore *rx) {
             const std::wstring m = nomeGoggles(gc);
             if (!m.empty()) { modello = m; modelloVisto = ora; }
             else if (ora - modelloVisto >= FiltroStato::perStaccati) modello.clear();   // resta mentre i goggles spariscono per un attimo
-            const bool n3 = !s.imtap && (gc & kN3);
-            std::tie(luce, luceTesto) = luceAttesa(s, esito, ora - cavoVisto >= FiltroStato::perStaccati, n3);
+            std::tie(luce, luceTesto) = luceAttesa(s, esito, ora - cavoVisto >= FiltroStato::perStaccati);
             if (g_provaLuce >= 1 && g_provaLuce <= 3) {
                 luce = g_provaLuce;
                 luceTesto = luce == 1 ? kStaccati : luce == 2 ? kAspetta : kAccendi;
@@ -558,9 +479,7 @@ void disegno(Ricevitore *rx) {
             scenaDa = -1;
         } else if (area.right > 0 && area.bottom > 0) {
             Scritte q{ mostra, s.cavo, g_permesso, false, L"", L"", false, int(area.right), int(area.bottom), dpi,
-                       s.imtap ? std::wstring(s.imtapDove.begin(), s.imtapDove.end()) : std::wstring(),
                        std::wstring(s.nota.begin(), s.nota.end()) };
-            q.n3 = !s.imtap && n3SulCavo();
             q.pronto = esito.pronto;
             q.riaggancio = esito.riaggancio;
             q.luce = luce;
@@ -573,10 +492,9 @@ void disegno(Ricevitore *rx) {
             const bool inApertura = tAp >= 0 && tAp < attesa::kApertura;
             if (!inApertura && scenaDa < 0) scenaDa = ora;
             const attesa::Modo modo = 
-                s.imtapDove.rfind("INTEGRA", 0) == 0 ? attesa::cavo :      // l'Integra va solo col cavo
                 // goggles sul cavo: si disegna il cavo anche prima che rispondano, non più il Wi-Fi a turno (come il Mac)
-                !modello.empty() && (stato == Stato::senzaRete || s.usb || s.imtap) ? attesa::cavo :
-                stato == Stato::senzaRete ? attesa::cerca : s.usb || s.imtap ? attesa::cavo : attesa::wifi;
+                !modello.empty() && (stato == Stato::senzaRete || s.usb) ? attesa::cavo :
+                stato == Stato::senzaRete ? attesa::cerca : s.usb ? attesa::cavo : attesa::wifi;
             schermo.caricaCartello(0, attesa::disegna(q.w, q.h, dpi, testiAttesa(q), modo, inApertura ? 0 : ora - scenaDa, tAp));
             strati.push_back({ Strato::cartello, 0, area });
             attendi = inApertura ? 16 : 33;
@@ -585,21 +503,18 @@ void disegno(Ricevitore *rx) {
             osd::Dati q;
             q.w = area.right; q.h = h; q.dpi = dpi;
             const Registratore::Stato ru = g_regU.stato(), ro = g_regO.stato(), rf = g_regF.reg.stato();
-            const bool rec = ru.registra || ro.registra || rf.registra || g_regN.vuoleRegistrare();
-            const int secRec = int(std::max({ ru.secondi, ro.secondi, rf.secondi, g_regN.secondi() }));
+            const bool rec = ru.registra || ro.registra || rf.registra || origRec();
+            const int secRec = int(std::max({ ru.secondi, ro.secondi, rf.secondi, origSec() }));
             const Diretta::Stato ds = g_diretta.stato();
             const bool lento = g_rallenty.attivo();
             const COLORREF grigio = RGB(199, 199, 199);
             wchar_t t[160];
             if (imp.osd || regiaSu) {               // nella Regia le stesse righe vanno nel riquadro Raw
-                const bool cavoTap = s.imtapDove.rfind("127.", 0) == 0 || s.imtapDove.rfind("192.168.60.", 0) == 0;
-                const bool integra = s.imtapDove.rfind("INTEGRA", 0) == 0;
-                const std::wstring fonte = integra ? L"INTEGRA" : s.imtap ? L"IM-TAP" : L"DJI";
-                const std::wstring filo = s.usb || (s.imtap && (cavoTap || integra)) ? L"USB-C" : L"WI-FI";
+                const std::wstring fonte = L"DJI";
+                const std::wstring filo = s.usb ? L"USB-C" : L"WI-FI";
                 switch (stato) {
                 case Stato::senzaRete:
-                    if (!s.imtap && n3SulCavo()) { q.as = { { L"\u25CF N3: NO DJI LIVEVIEW", kRosso } }; q.pallino = kRosso; }
-                    else if (luce >= 2) { q.as = { { L"\u25CF CONNECTING", kGiallo } }; q.pallino = kGiallo; }   // come il Mac
+                    if (luce >= 2) { q.as = { { L"\u25CF CONNECTING", kGiallo } }; q.pallino = kGiallo; }   // come il Mac
                     else { q.as = { { L"\u25CF NO LINK", kRosso } }; q.pallino = kRosso; }
                     break;
                 case Stato::attesa: q.as = { { L"\u25CF LINK " + fonte + L" " + filo + L"  WAITING", kGiallo } }; q.pallino = kGiallo; break;
@@ -607,7 +522,7 @@ void disegno(Ricevitore *rx) {
                 case Stato::video: {
                     q.as = { { L"\u25CF LINK " + fonte + L" " + filo, kBianco } };
                     q.pallino = kVerde;
-                    const std::string c = s.imtap && !s.codec.empty() ? s.codec : "H.264";
+                    const std::string c = "H.264";
                     swprintf(t, 96, L"%hs %d\u00D7%d", c.c_str(), vw, vh);
                     if (vw) q.as.push_back({ t, grigio });
                     break;
@@ -672,10 +587,8 @@ void disegno(Ricevitore *rx) {
                 tv.stato = t;
                 r.audio = ds.attiva ? int(std::clamp(g_diretta.audio.picco(), 0.f, 1.f) * 100) : 0;
                 static const wchar_t *stab[3] = { L"off", L"Instant", L"Smooth" };
-                const bool cavoTap = s.imtapDove.rfind("127.", 0) == 0 || s.imtapDove.rfind("192.168.60.", 0) == 0;
                 swprintf(t, 160, L"\u25CF Goggles %ls    Delay %.0f ms    Stab %ls    OBS %ls    Second screen %ls    Tab settings%ls",
-                         s.imtapDove.rfind("INTEGRA", 0) == 0 ? L"INTEGRA USB-C" :
-                         s.usb || (s.imtap && cavoTap) ? (s.imtap ? L"IM-TAP USB-C" : L"USB-C") : s.imtap ? L"IM-TAP Wi-Fi" : L"Wi-Fi",
+                         s.usb ? L"USB-C" : L"Wi-Fi",
                          ritardo * 1e3, stab[std::clamp(imp.stab, 0, 2)], imp.obs && spout.attivo() ? L"on" : L"off",
                          imp.hdmiSchermo.empty() ? L"off" : imp.hdmiSchermo.c_str(), imp.finestra == 0 ? L"    W OSD" : L"");
                 r.stato = t;
@@ -863,105 +776,7 @@ void aggiornaEsterno() {
 }
 
 
-/// Indirizzo da dare al ricevitore secondo la sorgente scelta (IM-TAP: "HOST:PORTA" o "auto").
-std::string indirizzoFlusso(const Impostazioni &i) {
-    if (i.integra) return integraScollegata() ? Ricevitore::kIntegraOff : Ricevitore::kIntegra;
-    if (i.autoUsb) return "127.0.0.1:5901";     // Auto: solo cavo (adb), mai un indirizzo Wi-Fi rimasto salvato
-    return i.imtapIndirizzo;
-}
 
-// Barra dei menu sotto il titolo: sorgente e "Disconnect goggles" sempre visibili, anche col pannello chiuso (chiesto da
-// Ivan il 21 dic 2026; sul Mac stanno nella barra del titolo). Non copre il video. A schermo intero sparisce.
-constexpr UINT kMenuSorgente = 4100, kMenuScollega = 4200, kMenuSupporto = 4300;
-HMENU g_menu = nullptr, g_menuSorgenti = nullptr;
-std::wstring g_menuTesto[3];             // testi disegnati a mano: scuri come l'app
-void aggiornaMenu() {
-    const bool integra = g_pan.imp.imtap && g_pan.imp.integra;
-    const std::vector<std::wstring> v = g_pan.sorgenti();
-    const int s = std::clamp(g_pan.sorgente(), 0, int(v.size()) - 1);
-    // G3 / N3 · IM-TAP: in alto il nome dei goggles collegati, come sul Mac
-    std::wstring nome = g_pan.imp.imtap && !g_pan.imp.integra ? (n3SulCavo() ? L"N3 \u00B7 IM-TAP" : L"G3 \u00B7 IM-TAP") : v[size_t(s)];
-    if (g_pan.imp.autoUsb)                                   // Auto: si vede anche cosa ha scelto
-        nome = autoScelta() < 0 ? L"Auto (USB)" : L"Auto \u00B7 " + (g_pan.imp.imtap ? (g_pan.imp.integra ? std::wstring(L"INTEGRA \u00B7 IM-TAP") : nome)
-                                                                                 : std::wstring(L"G3 \u00B7 DJI liveview"));
-    const std::wstring t0 = L"Source:  " + nome + L"  \u25BE";
-    const std::wstring t1 = !integra ? L"" : integraScollegata() ? L"Connect goggles" : L"Disconnect goggles";
-    if (g_menu && t0 == g_menuTesto[0] && t1 == g_menuTesto[1]) return;
-    if (!g_menu) {
-        g_menu = CreateMenu();
-        g_menuSorgenti = CreatePopupMenu();
-        for (size_t i = 0; i < v.size(); i++) AppendMenuW(g_menuSorgenti, MF_STRING, kMenuSorgente + UINT(i), v[i].c_str());
-        static HBRUSH fondo = CreateSolidBrush(RGB(28, 28, 30));
-        MENUINFO mi = { sizeof mi };
-        mi.fMask = MIM_BACKGROUND;
-        mi.hbrBack = fondo;
-        SetMenuInfo(g_menu, &mi);
-    }
-    g_menuTesto[0] = t0;
-    g_menuTesto[1] = t1;
-    CheckMenuRadioItem(g_menuSorgenti, kMenuSorgente, kMenuSorgente + UINT(v.size()) - 1, kMenuSorgente + UINT(s), MF_BYCOMMAND);
-    // si rifanno le due voci: così Windows rimisura la larghezza
-    while (GetMenuItemCount(g_menu) > 0) RemoveMenu(g_menu, 0, MF_BYPOSITION);
-    AppendMenuW(g_menu, MF_OWNERDRAW | MF_POPUP, UINT_PTR(g_menuSorgenti), reinterpret_cast<LPCWSTR>(ULONG_PTR(1)));
-    if (!t1.empty()) AppendMenuW(g_menu, MF_OWNERDRAW, kMenuScollega, reinterpret_cast<LPCWSTR>(ULONG_PTR(2)));
-    g_menuTesto[2] = L"Support IM-LINK";                    // + la tazza, disegnata con Segoe UI Emoji             // apre buymeacoffee.com/imfpv, solo se premuto
-    AppendMenuW(g_menu, MF_OWNERDRAW, kMenuSupporto, reinterpret_cast<LPCWSTR>(ULONG_PTR(3)));
-    if (g_finestra && !g_intero) {
-        DrawMenuBar(g_finestra);
-        // le voci sono disegnate a mano: senza questo, un cambio venuto dal timer (G3 / N3 sul cavo) resta invisibile
-        RedrawWindow(g_finestra, nullptr, nullptr, RDW_FRAME | RDW_INVALIDATE | RDW_NOCHILDREN);
-    }
-}
-HFONT fontMenu() {
-    NONCLIENTMETRICSW n = { sizeof n };
-    SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, sizeof n, &n, 0, UINT(g_dpi));
-    return CreateFontIndirectW(&n.lfMenuFont);
-}
-bool misuraMenu(MEASUREITEMSTRUCT *m) {
-    if (m->CtlType != ODT_MENU || m->itemData < 1 || m->itemData > 3) return false;
-    const std::wstring &t = g_menuTesto[m->itemData - 1];
-    HDC dc = GetDC(nullptr);
-    HFONT f = fontMenu();
-    HGDIOBJ v = SelectObject(dc, f);
-    SIZE z = {};
-    GetTextExtentPoint32W(dc, t.c_str(), int(t.size()), &z);
-    SelectObject(dc, v);
-    DeleteObject(f);
-    ReleaseDC(nullptr, dc);
-    m->itemWidth = UINT(z.cx + MulDiv(m->itemData == 3 ? 30 : 8, g_dpi, 96));   // 3: posto per la tazza
-    m->itemHeight = UINT(z.cy + MulDiv(8, g_dpi, 96));
-    return true;
-}
-bool disegnaMenu(const DRAWITEMSTRUCT *d) {
-    if (d->CtlType != ODT_MENU || d->itemData < 1 || d->itemData > 3) return false;
-    const bool acceso = d->itemState & (ODS_SELECTED | ODS_HOTLIGHT);
-    HBRUSH b = CreateSolidBrush(acceso ? RGB(72, 72, 74) : RGB(28, 28, 30));
-    FillRect(d->hDC, &d->rcItem, b);
-    DeleteObject(b);
-    HFONT f = fontMenu();
-    HGDIOBJ v = SelectObject(d->hDC, f);
-    SetBkMode(d->hDC, TRANSPARENT);
-    SetTextColor(d->hDC, d->itemData == 2 ? RGB(254, 212, 1) : d->itemData == 3 ? RGB(160, 160, 165) : RGB(235, 235, 235));
-    RECT r = d->rcItem;
-    if (d->itemData == 3) {                              // tazza ☕: Segoe UI non ce l'ha
-        r.right -= MulDiv(20, g_dpi, 96);
-        DrawTextW(d->hDC, g_menuTesto[2].c_str(), -1, &r, DT_SINGLELINE | DT_VCENTER | DT_RIGHT | DT_NOPREFIX);
-        NONCLIENTMETRICSW n = { sizeof n };
-        SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, sizeof n, &n, 0, UINT(g_dpi));
-        LOGFONTW lf = n.lfMenuFont;
-        wcscpy_s(lf.lfFaceName, L"Segoe UI Emoji");
-        HFONT e = CreateFontIndirectW(&lf);
-        SelectObject(d->hDC, e);
-        RECT rt = d->rcItem;
-        rt.left = r.right + MulDiv(4, g_dpi, 96);
-        DrawTextW(d->hDC, L"\u2615", 1, &rt, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
-        SelectObject(d->hDC, f);
-        DeleteObject(e);
-    } else DrawTextW(d->hDC, g_menuTesto[d->itemData - 1].c_str(), -1, &r, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
-    SelectObject(d->hDC, v);
-    DeleteObject(f);
-    return true;
-}
 
 
 void applica() {
@@ -971,32 +786,24 @@ void applica() {
         g_impVer++;
     }
     g_regU.replay(g_pan.imp.replay);
-    if (g_rx && !g_tapProva && (g_pan.imp.imtap != g_rx->imtapAcceso() || indirizzoFlusso(g_pan.imp) != g_tapIndirizzo)) {
-        g_tapIndirizzo = indirizzoFlusso(g_pan.imp);
-        g_rx->imtap(g_pan.imp.imtap, g_tapIndirizzo);
-        Registratore::bitrate = g_pan.imp.imtap ? 50000000 : 20000000;
-    }
     static ImpAudio audioPrima;
     if (const ImpAudio a = audioDa(g_pan.imp); a != audioPrima) { audioPrima = a; if (g_diretta.attiva()) g_diretta.audioCambiato(a); }
     g_daSalvare = true;                  // si scrive sul disco con calma (orologio), non a ogni passo del cursore
     aggiornaPannello();
     aggiornaEsterno();
-    aggiornaMenu();
 }
 
 void premiRec() {
-    if (g_regU.vuoleRegistrare() || g_regO.vuoleRegistrare() || g_regN.vuoleRegistrare() || g_regF.vuoleRegistrare()) {
+    if (g_regU.vuoleRegistrare() || g_regO.vuoleRegistrare() || origRec() || g_regF.vuoleRegistrare()) {
         g_regU.registra(false);
         g_regO.registra(false);
-        g_regN.registra(false);
         g_regF.ferma();
         return;
     }
     const int r = g_pan.imp.registra;
     if (r == 3) { g_regF.avvia(); SetEvent(g_sveglia); return; }
-    const bool tap = g_rx && g_rx->imtapAcceso();     // IM-TAP: l'originale è il flusso del drone copiato
     if (r == 0 || r == 2) g_regU.registra(true, true);
-    if (r == 1 || r == 2) { if (tap) g_regN.registra(true); else g_regO.registra(true, r == 1); }
+    if (r == 1 || r == 2) g_regO.registra(true, r == 1);
 }
 
 void premiReplay() {
@@ -1075,7 +882,6 @@ void schermoIntero(HWND f) {
         MONITORINFO m = { sizeof m };
         if (!GetWindowPlacement(f, &posto) ||
             !GetMonitorInfoW(MonitorFromWindow(f, MONITOR_DEFAULTTONEAREST), &m)) return;
-        SetMenu(f, nullptr);
         g_intero = true;                         // il pannello resta com'era (Tab lo apre e lo chiude)
         SetWindowLongPtrW(f, GWL_STYLE, stile & ~LONG_PTR(WS_OVERLAPPEDWINDOW));
         SetWindowPos(f, HWND_TOP, m.rcMonitor.left, m.rcMonitor.top, m.rcMonitor.right - m.rcMonitor.left,
@@ -1083,7 +889,6 @@ void schermoIntero(HWND f) {
     } else {
         g_intero = false;
         SetWindowLongPtrW(f, GWL_STYLE, stile | WS_OVERLAPPEDWINDOW);
-        SetMenu(f, g_menu);
         SetWindowPlacement(f, &posto);
         SetWindowPos(f, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
     }
@@ -1305,7 +1110,7 @@ std::wstring g_suggTesto;
 POINT g_ultimoMouse = { -1, -1 };
 
 bool registraOra() {
-    return g_regU.vuoleRegistrare() || g_regO.vuoleRegistrare() || g_regN.vuoleRegistrare() || g_regF.vuoleRegistrare();
+    return g_regU.vuoleRegistrare() || g_regO.vuoleRegistrare() || origRec() || g_regF.vuoleRegistrare();
 }
 
 void aggiornaComandi() {
@@ -1501,45 +1306,6 @@ LRESULT CALLBACK messaggi(HWND f, UINT m, WPARAM w, LPARAM l) {
     case WM_TIMER: {
         if (w == kSuggerimento) { mostraSuggerimento(f); return 0; }
         if (w == kProvaFormati) { g_pan.imp.formato = (g_pan.imp.formato + 1) % 4; applica(); return 0; }
-        if (w == kManca) {                           // il pannello mostra solo quello che manca adesso
-            // Auto (USB), come il Mac: segue i goggles sul cavo, ma non cambia sorgente a metà di una registrazione o
-            // di una diretta
-            if (g_rx && !g_tapProva) {
-                autoAttiva(g_pan.imp.autoUsb);
-                g_rx->soloCavo = g_pan.imp.autoUsb;
-                const bool video = g_rx->statistiche().stato == Stato::video;
-                autoTapVideo(video && g_rx->imtapAcceso());
-                const bool registra = g_regU.vuoleRegistrare() || g_regO.vuoleRegistrare() || g_regN.vuoleRegistrare() || g_regF.vuoleRegistrare();
-                if (const int sc = autoScelta(); g_pan.imp.autoUsb && sc >= 0 && !(video && (g_diretta.attiva() || registra))) {
-                    Impostazioni n = g_pan.imp;
-                    n.applicaAuto(sc);
-                    if (n.imtap != g_pan.imp.imtap || n.integra != g_pan.imp.integra) {
-                        g_pan.imp = n;
-                        integraScollega(false);
-                        applica();
-                        aggiornaComandi();
-                    }
-                }
-                static int sceltaMenu = -2;
-                if (const int sm = autoScelta(); sm != sceltaMenu) { sceltaMenu = sm; aggiornaMenu(); }
-            }
-            static int prima = 0, listaPrima = 0;
-            int lista = 0;
-            for (int i = 0; i < 4; i++) lista = lista * 3 + integraControllo(i);
-            lista = lista * 4 + scaricoAdb();
-            // IM-TAP parte da solo, come sul Mac (Ivan, 25 dic 2026: niente spunta): con G3 / N3 · IM-TAP e con Auto, quando
-            // i G3 o gli N3 sono sul cavo e IM-TAP è installato sul PC; si ferma cambiando sorgente o con l'Integra sul cavo
-            tapG3(!g_pan.imp.integra && (g_pan.imp.imtap || g_pan.imp.autoUsb));
-            lista = lista * 8 + tapG3Stato();
-            if (lista != listaPrima) { listaPrima = lista; aggiornaPannello(); }
-            if (const int m2 = integraManca(); m2 != prima) {
-                prima = m2;
-                // manca adb: i due tasti stanno nella scheda Source, quindi si apre da sola
-                if (m2 == 1) { g_pan.imp.scheda = 0; if (!g_barra) pannelloSiNo(); }
-                aggiornaPannello();
-            }
-            return 0;
-        }
         if (w == kStriscia) { if (g_regiaSu) aggiornaStriscia(); return 0; }
         if (w == kRiparti) {                         // slow-mo fermato da un clic sulla striscia: riparte da lì
             KillTimer(f, kRiparti);
@@ -1548,12 +1314,10 @@ LRESULT CALLBACK messaggi(HWND f, UINT m, WPARAM w, LPARAM l) {
             if (fa >= 0) { g_striscia.scelto = fa; rallentaDa(fa); aggiornaComandi(); }
             return 0;
         }
-        aggiornaMenu();                              // G3 o N3 sul cavo: il nome in alto (si rifà solo se cambia)
         // tempo della registrazione sul pulsante; impostazioni salvate se cambiate
         const Registratore::Stato ru = g_regU.stato(), ro = g_regO.stato();
-        const bool rec = g_regU.vuoleRegistrare() || g_regO.vuoleRegistrare() || g_regN.vuoleRegistrare() || g_regF.vuoleRegistrare();
-        const int sec = rec ? int(std::max({ ru.secondi, ro.secondi, g_regF.reg.stato().secondi, g_regN.secondi() })) : -1;
-        // IM-TAP: niente ricollegamenti per avere un fotogramma chiave: arrivano da soli (H.264 e H.265).
+        const bool rec = g_regU.vuoleRegistrare() || g_regO.vuoleRegistrare() || origRec() || g_regF.vuoleRegistrare();
+        const int sec = rec ? int(std::max({ ru.secondi, ro.secondi, g_regF.reg.stato().secondi, origSec() })) : -1;
         bool ridisegna = statoDiretta() || aggiornaTelefoni();
         if (g_pan.rallentando != g_rallenty.attivo()) { g_pan.rallentando = g_rallenty.attivo(); ridisegna = true; }
         if (sec != g_recMostrato) {
@@ -1668,13 +1432,6 @@ LRESULT CALLBACK messaggi(HWND f, UINT m, WPARAM w, LPARAM l) {
         }
         break;
     case WM_SETCURSOR:
-        if (LOWORD(l) == HTCLIENT) {                    // manina sui comandi del pannello e sulle icone: si vede cosa si può cliccare
-            POINT p;
-            GetCursorPos(&p);
-            ScreenToClient(f, &p);
-            const int x0 = g_w - larghezzaLato(g_w, g_dpi);
-            if (p.x >= x0 && g_pan.cliccabile(p.x - x0, p.y)) { SetCursor(LoadCursorW(nullptr, IDC_HAND)); return TRUE; }
-        }
         if (g_regiaSu && LOWORD(l) == HTCLIENT) {        // Regia: ↔ sul bordo del riquadro giallo, manina sui tasti
             POINT c;
             const regia::Posti q = postiRegia();
@@ -1723,18 +1480,6 @@ LRESULT CALLBACK messaggi(HWND f, UINT m, WPARAM w, LPARAM l) {
         aggiornaComandi();
         if (w == 'C') { int due = 2; g_permesso.compare_exchange_strong(due, 0); SetEvent(g_sveglia); }
         return 0;
-    case WM_MEASUREITEM: if (misuraMenu(reinterpret_cast<MEASUREITEMSTRUCT *>(l))) return TRUE; break;
-    case WM_DRAWITEM: if (disegnaMenu(reinterpret_cast<const DRAWITEMSTRUCT *>(l))) return TRUE; break;
-    case WM_COMMAND: {
-        const UINT id = LOWORD(w);
-        if (l == 0 && id == kMenuSupporto) ShellExecuteW(f, L"open", L"https://buymeacoffee.com/imfpv", nullptr, nullptr, SW_SHOWNORMAL);
-        if (l == 0 && id == kMenuScollega) integraScollega(!integraScollegata());
-        else if (l == 0 && id >= kMenuSorgente && id < kMenuSorgente + g_pan.sorgenti().size()) g_pan.scegliSorgente(f, int(id - kMenuSorgente));
-        else break;
-        applica();
-        aggiornaComandi();
-        return 0;
-    }
     case WM_DPICHANGED: {
         g_dpi = LOWORD(w);
         aggiornaPannello();
@@ -1830,12 +1575,6 @@ int WINAPI wWinMain(HINSTANCE app, HINSTANCE, PWSTR, int mostra) {
                 if (d != std::wstring::npos) porta = _wtoi(v.c_str() + d + 1);
             } else if (x == L"--prova-diretta" && i + 1 < na) {
                 g_provaDiretta = utf8(a[++i]);
-            } else if (x == L"--imtap" && i + 1 < na) {
-                g_tapProva = true;
-                g_tapIndirizzo = utf8(a[++i]);
-            } else if (x == L"--integra") {             // solo prove: sorgente Integra
-                g_tapProva = true;
-                g_tapIndirizzo = Ricevitore::kIntegra;
             } else if (x == L"--prova-mic") {
                 g_diretta.audio.provaMic = true;
             } else if (x == L"--prova-scorri" && i + 1 < na) {   // solo prove: pannello già scorso
@@ -1871,10 +1610,7 @@ int WINAPI wWinMain(HINSTANCE app, HINSTANCE, PWSTR, int mostra) {
     {
         const int scheda = g_pan.imp.scheda;
         g_pan.imp = Impostazioni::carica();
-        if (g_tapProva && g_tapIndirizzo == Ricevitore::kIntegra) { g_pan.imp.imtap = g_pan.imp.integra = true; g_tapProva = false; }   // solo prove
         if (g_provaPannello) g_pan.imp.scheda = scheda;
-        if (g_tapProva) g_pan.imp.autoUsb = false;                 // solo prove: la sorgente la dà la riga di comando
-        if (g_pan.imp.autoUsb) g_pan.imp.applicaAuto(-1);         // Auto: si parte dalla liveview sul cavo, poi decide lui
     }
     // all'avvio il pannello è come l'ultima volta (la prima volta chiuso); le prove partono sempre uguali
     g_barra = g_prova > 0 ? g_provaPannello : g_pan.imp.pannello;
@@ -1914,9 +1650,6 @@ int WINAPI wWinMain(HINSTANCE app, HINSTANCE, PWSTR, int mostra) {
     const UINT dpi = GetDpiForSystem();
     RECT r = { 0, 0, MulDiv(960 + (g_barra ? 280 : 0), dpi, 96), MulDiv(720, dpi, 96) };
     HMENU menu = nullptr;
-    g_dpi = int(dpi);
-    aggiornaMenu();
-    menu = g_menu;
     AdjustWindowRectExForDpi(&r, WS_OVERLAPPEDWINDOW, menu != nullptr, 0, dpi);
     g_finestra = CreateWindowExW(0, c.lpszClassName, kTitolo, WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
                                  r.right - r.left, r.bottom - r.top, nullptr, menu, app, nullptr);
@@ -1925,7 +1658,6 @@ int WINAPI wWinMain(HINSTANCE app, HINSTANCE, PWSTR, int mostra) {
     g_tel.cambiato = [] { PostMessageW(g_finestra, kTelefoniCambiati, 0, 0); };
     if (g_provaCondividi) { g_tel.accendi(); aggiornaTelefoni(); }
     if (g_provaFormati) SetTimer(g_finestra, kProvaFormati, 700, nullptr);
-    SetTimer(g_finestra, kManca, 300, nullptr);
     {   // suggerimenti col mouse fermo (al posto delle righe grigie di spiegazione, come il Mac)
         INITCOMMONCONTROLSEX ic = { sizeof ic, ICC_WIN95_CLASSES };
         InitCommonControlsEx(&ic);
@@ -1956,16 +1688,7 @@ int WINAPI wWinMain(HINSTANCE app, HINSTANCE, PWSTR, int mostra) {
     }
     static double arrivo;                                // solo thread di decodifica
     decoder.immagine = [](const AVFrame *f) {
-        if (g_rx) g_rx->ultimaImmagine = adesso();
-        if (g_rx) g_rx->immagini++;
-        if (g_nascondiFino.load() > adesso()) return;    // immagine grigia del tap e quelle costruite sopra
-        if (g_rx && g_rx->nascondiFino.load() > adesso()) return;   // Integra: immagine che si ricostruisce a strisce
-        // IM-TAP: dopo un collegamento o un salto si mostra solo dal primo IRAP (max 2 s): niente blocchi.
-        if (g_tapAspettaIrap.load() > 0) {
-            if (f->flags & AV_FRAME_FLAG_KEY) g_tapAspettaIrap = 0;
-            else if (adesso() < g_tapAspettaIrap.load()) return;
-            else g_tapAspettaIrap = 0;
-        }
+        if (g_nascondiFino.load() > adesso()) return;    // ricollegamento: si resta sull'ultima immagine buona
         g_decodificate++;
         g_regO.immagine(f, arrivo);                      // solo se si registra l'originale
         {
@@ -1976,21 +1699,11 @@ int WINAPI wWinMain(HINSTANCE app, HINSTANCE, PWSTR, int mostra) {
         }
         SetEvent(g_sveglia);
     };
-    decoder.pacchetto = [](const uint8_t *p, int n, bool hevc) {
-        if (g_regN.pacchetto(p, n, hevc, decoder.larghezza(), decoder.altezza(), arrivo)) g_nascondiFino = 0;
-    };
     static Ricevitore rx(ip, uint16_t(porta), fisso);
     g_rx = &rx;
-    if (g_tapProva) rx.imtap(true, g_tapIndirizzo);
-    else if (g_pan.imp.imtap) { g_tapIndirizzo = indirizzoFlusso(g_pan.imp); rx.imtap(true, g_tapIndirizzo); }
-    Registratore::bitrate = rx.imtapAcceso() ? 50000000 : 20000000;
     rx.consuma = [](const Ricevitore::Dati &d, bool salto, double t) {
         arrivo = t;
-        decoder.modo(g_rx->modoDecoder());               // liveview DJI H.264, IM-TAP H.264 o H.265
-        if (salto) {
-            decoder.riparti();
-            if (decoder.modoAttuale() != 0) g_tapAspettaIrap = adesso() + 2;   // IM-TAP, H.264 o H.265
-        }
+        if (salto) decoder.riparti();
         const uint64_t prima = g_decodificate;
         const double t0 = adesso();
         decoder.dai(d.data(), d.size());
@@ -2001,7 +1714,6 @@ int WINAPI wWinMain(HINSTANCE app, HINSTANCE, PWSTR, int mostra) {
     };
     g_regU.parti();
     g_regO.parti();
-    g_regN.parti();
     g_regF.parti();
     avformat_network_init();
     g_pan.microfoni = Audio::microfoni();
@@ -2025,12 +1737,8 @@ int WINAPI wWinMain(HINSTANCE app, HINSTANCE, PWSTR, int mostra) {
     td.join();
     g_regU.chiudi();                                     // la registrazione in corso si chiude bene
     g_regO.chiudi();
-    g_regN.chiudi();
     g_regF.chiudi();
     g_diretta.chiudi();                                  // chiude bene il collegamento
     if (g_daSalvare && g_prova == 0) g_pan.imp.salva();
-    spegniIntegraAllUscita();                            // ExitProcess salta atexit
-    tapG3(false);                                        // prima di adb, se no lo riaccende
-    spegniAdb();                                         // per ultimo: se resta acceso tiene occupata la cartella
     ExitProcess(0);                                      // chiude anche ricezione e decodifica
 }

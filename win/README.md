@@ -1,13 +1,13 @@
 # IM-LINK Win
 
-Live video from DJI Goggles 3, N3 and Integra on a Windows PC, over Wi-Fi or a USB-C cable: record, replay,
+Live video from stock DJI Goggles 3 on a Windows PC, over Wi-Fi or a USB-C cable: record, replay,
 slow-mo, QR code to phones, OBS (Spout), HDMI / second screen, live streaming (YouTube, Twitch, Facebook, custom RTMP). Free.
 
 Needs Windows 10 or 11, 64-bit.
 
-> **New in 0.14**: **N3 and Integra** support (with IM-TAP), **Auto (USB)** source that finds the goggles
-> on the cable by itself, IM-TAP started automatically, **QR code** to watch on phones, and a redesigned side panel.
-> If something doesn't work on your setup, or you have ideas and requests, please open an [Issue](../../../issues)
+> **New in 0.14**: a redesigned side panel, **QR code** to watch the video on phones on the same Wi-Fi, Regia view
+> with the replay strip, Framing *Center* button, and fixes. If something doesn't work on your setup, or you have
+> ideas and requests, please open an [Issue](../../../issues)
 > or write to [@\_ivanmole\_](https://www.instagram.com/_ivanmole_/) on Instagram.
 
 ## Install and start
@@ -24,11 +24,6 @@ Needs Windows 10 or 11, 64-bit.
      and connect a USB-C data cable. The first time, Windows asks for permission: choose **Yes**.
 5. Close DJI Fly on your phone. The video starts by itself.
 
-**N3 and Integra** work only with [IM-TAP](https://github.com/IMFPV/IM-TAP) (a separate goggles modification,
-not part of IM-LINK) over the USB-C cable. Choose *Video from › Auto (USB)*: IM-LINK finds the goggles on the cable
-by itself (stock Goggles 3, Goggles 3 / N3 with IM-TAP, or Integra) and starts the IM-TAP watchdog already installed
-on the PC. See the manual, section 13.
-
 Keys: **F** full screen, **D** panel, **U** raw/output, **R** record, **S** save replay,
 **M** slow-mo: the last 10 seconds again in slow motion, in the window, OBS and the live stream.
 Recordings go to *Videos › IM-LINK Win*. Full guide: **Manual.html** (in the zip, opens in your browser).
@@ -38,8 +33,7 @@ Always fly with the goggles: the PC picture is for watching, recording and strea
 
 ## Tested with
 
-DJI **Goggles 3** (firmware 01.00.14.00 and 01.00.16.00), **N3** and **Integra** (with IM-TAP), with O4 air units,
-on a Windows 11 PC (AMD graphics). Other goggles have not been tested.
+DJI Goggles 3, firmware 01.00.14.00 and 01.00.16.00, with O4 air units, on a Windows 11 PC (AMD graphics). Other goggles have not been tested.
 DJI firmware updates can change how the goggles share video.
 
 ## Build from source

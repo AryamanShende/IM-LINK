@@ -41,7 +41,7 @@ public:
     static constexpr double kMemoria = 60;       // secondi tenuti per il replay (come il Mac dal 18 dic 2026)
     /// prefisso del file ("volo", "originale"); conReplay: tiene l'ultimo minuto (solo l'uscita)
     Registratore(const char *prefisso, bool conReplay) : prefisso_(prefisso), conReplay_(conReplay) {}
-    /// bit/s dei file: 20 Mbit/s col liveview DJI, 50 con IM-TAP (come il Mac). Vale dal prossimo file.
+    /// bit/s dei file: 20 Mbit/s col liveview DJI (come il Mac). Vale dal prossimo file.
     static inline std::atomic<int64_t> bitrate{ 20000000 };
     /// Registrazione chiusa e salvata (percorso UTF-8), dal thread del registratore.
     std::function<void(const std::string &)> salvato;

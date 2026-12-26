@@ -207,7 +207,7 @@ void Registratore::lavora() {
         ultimoPts = AV_NOPTS_VALUE;
     };
     auto apriCodifica = [&](const AVFrame *f) -> bool {
-        // 20 Mbit/s come IM-LINK Mac (circa 9 GB all'ora; 50 con IM-TAP), un fotogramma chiave al secondo
+        // 20 Mbit/s come IM-LINK Mac (circa 9 GB all'ora), un fotogramma chiave al secondo
         enc = apriH264(f->width, f->height, f->format, f->color_range, fps, bitrate.load(), fps, false, "registratore", codifica);
         if (!enc) return false;
         std::lock_guard<std::mutex> l(mr_);

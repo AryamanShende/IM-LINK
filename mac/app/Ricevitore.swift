@@ -427,7 +427,6 @@ final class Ricevitore {
             guard imtap else { Thread.sleep(forTimeInterval: 0.3); continue }
             if let u = demo { leggiDemo(u); continue }
             let a = imtapIndirizzo
-            if a.hasPrefix(SorgenteIntegra.indirizzo) { leggiIntegra(); continue }   // Integra: dump del decoder letto via adb
             let parti = a.split(separator: ":")
             let host = parti.first.map(String.init) ?? "127.0.0.1"
             let porta = parti.count > 1 ? UInt16(parti[1]) ?? 5901 : 5901
@@ -452,7 +451,6 @@ final class Ricevitore {
                 if n > 0 {
                     // Appena ricollegati il flusso riparte a metà: i G3 non mandano fotogrammi interi e l'immagine si rifà a
                     // strisce in ~1,3 s. Intanto non si mostrano i quadretti (visti da Ivan, 24 dic 2026).
-                    if datiQui == 0 && host.hasPrefix("127.") { nascondiPer(SorgenteIntegra.ricostruzione) }
                     metti(Array(buf[0..<n]), ora); ultimoDato = ora; datiQui += n
                     cambia { $0.stato = .video; $0.pronto = true; $0.byte += n; $0.ricevuti += 1 }
                 } else if n == 0 || (errno != EAGAIN && errno != EWOULDBLOCK) || ora - ultimoDato > 20 {

@@ -20,7 +20,7 @@ final class Condivisione {
     private var ultimaParte: Data?, ultimaT = 0.0           // ultimo fotogramma pronto (MJPEG) e il suo istante; solo dalla coda
     private lazy var ci = CIContext(mtlDevice: MTLCreateSystemDefaultDevice()!, options: [.cacheIntermediates: false])
     private let spazio = CGColorSpace(name: CGColorSpace.sRGB)!
-    static let larghezza: CGFloat = 640, fpsMax = 30.0, qualita = 0.5
+    static let larghezza: CGFloat = 960, fpsMax = 30.0, qualita = 0.6
 
     /// Chiamata quando cambia qualcosa da mostrare nel pannello (sempre sul main).
     var cambiato: () -> Void = {}

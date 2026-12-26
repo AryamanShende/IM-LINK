@@ -11,7 +11,7 @@ PUBBLICA=0
 for a in "$@"; do case "$a" in --pubblica) PUBBLICA=1 ;; esac; done
 FLAG=(${FLAG[@]+"${FLAG[@]}"}); EXTRA=(${EXTRA[@]+"${EXTRA[@]}"})
 if [ $PUBBLICA = 0 ]; then
-  for p in ${PRIVATE[@]+"${PRIVATE[@]}"}; do FLAG+=(-D "${p%%:*}=1"); EXTRA+=("${p#*:}"); done
+  for p in ${PRIVATE[@]+"${PRIVATE[@]}"}; do FLAG+=(-D "${p%%:*}=1"); [ -n "${p#*:}" ] && EXTRA+=("${p#*:}"); done
 fi
 for d in ../strumenti/llvm-mingw*/bin; do
   if [ -d "$d" ]; then PATH="$(cd "$d" && pwd):$PATH"; fi
@@ -51,7 +51,7 @@ done
 $P-g++ -std=c++17 -O2 -Wall -Wextra -Wno-missing-field-initializers -Wno-unknown-pragmas -DUNICODE -D_UNICODE \
   -D_WIN32_WINNT=0x0A00 -DNOMINMAX -DWIN32_LEAN_AND_MEAN -I"$FF/include" -municode -mwindows -static \
   ${FLAG[@]+"${FLAG[@]}"} -I"$T" -I"$T/spout" main.cpp ricevitore.cpp decoder.cpp schermo.cpp registratore.cpp uscita.cpp pannello.cpp impostazioni.cpp \
-  spout.cpp codifica.cpp audio.cpp diretta.cpp chiavi.cpp regnativo.cpp attesa.cpp osd.cpp regia.cpp regfinestra.cpp rivedi.cpp telefoni.cpp qr.cpp integra.cpp ${EXTRA[@]+"${EXTRA[@]}"} "${SPO[@]}" "$T/stab.o" "$T/lut.o" "$T/imlink.o" -o "$T/app.exe" \
+  spout.cpp codifica.cpp audio.cpp diretta.cpp chiavi.cpp attesa.cpp osd.cpp regia.cpp regfinestra.cpp rivedi.cpp telefoni.cpp qr.cpp ${EXTRA[@]+"${EXTRA[@]}"} "${SPO[@]}" "$T/stab.o" "$T/lut.o" "$T/imlink.o" -o "$T/app.exe" \
   "$FF/lib/libavformat.dll.a" "$FF/lib/libavcodec.dll.a" "$FF/lib/libavutil.dll.a" "$FF/lib/libswresample.dll.a" \
   -ld3d11 -ldxgi -ldxguid -ld3dcompiler -lws2_32 -liphlpapi -lwinmm -lshell32 -luser32 -lgdi32 -ladvapi32 -lole32 -loleaut32 -luuid -lwindowscodecs -lcomdlg32 -lshlwapi -lpsapi -lversion -lcomctl32 -lgdiplus -lmfplat -lmf -lmfreadwrite -lmfuuid -lwinusb -lsetupapi -lurlmon -lwinhttp -s
 # Controllo: deve essere davvero un programma Windows a 64 bit (PE32+, x86-64, finestra).

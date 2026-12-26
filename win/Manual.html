@@ -54,7 +54,6 @@ screen: what you see is what the goggles send.</p>
   <li><a href="#obs">OBS</a></li>
   <li><a href="#hdmi">HDMI / second screen</a></li>
   <li><a href="#look">Stabilization, lens, color, logo</a></li>
-  <li><a href="#imtap">IM-TAP stream (advanced)</a></li>
   <li><a href="#phones">Phones (QR code)</a></li>
   <li><a href="#trouble">Troubleshooting</a></li>
   <li><a href="#remove">Uninstall and privacy</a></li>
@@ -150,7 +149,7 @@ Hold the mouse still on a button or a setting to see what it does.</p>
 <p>The data in the corners:</p>
 <table>
   <tr><th>Corner</th><th>Meaning</th></tr>
-  <tr><td>Top left</td><td>● LINK, source (DJI or IM-TAP), USB-C or Wi-Fi; codec and size. Green dot = video is arriving,
+  <tr><td>Top left</td><td>● LINK, source (DJI), USB-C or Wi-Fi; codec and size. Green dot = video is arriving,
       yellow = connected but waiting, red = NO LINK</td></tr>
   <tr><td>Top right</td><td>● REC and its time, ● LIVE, REPLAY (seconds ready for <kbd>S</kbd>), SLOW-MO</td></tr>
   <tr><td>Bottom left</td><td>Video data from the goggles (Mb/s); pictures per second; LOST = data lost on the way (0.00% is perfect)</td></tr>
@@ -260,45 +259,8 @@ settings) or <i>Raw video</i> (lowest delay — better for spectators who watch 
   <tr><td>Logo</td><td>Show the IMFPV logo or your own image (a PNG with transparent background works best), corner and size.</td></tr>
 </table>
 
-<h2 id="imtap">13. IM-TAP stream (advanced)</h2>
-<p><b>IM-TAP</b> is a separate goggles modification that gives the drone's native video (H.264 or H.265, up to 60 Mbit/s,
-USB-C cable). IM-LINK only reads it: Settings › <b>Source › Video from</b> › <i>G3 · IM-TAP</i>.
-Without IM-TAP choose <i>G3 · DJI liveview</i> (the normal setting).</p>
-<p><b>Auto (USB)</b> looks at the goggles on the USB-C cable and picks the source by itself: stock Goggles 3, Goggles 3 / N3 with IM-TAP, or Integra with IM-TAP. It uses the cable only, never Wi-Fi: for Wi-Fi choose <i>G3 · DJI liveview</i>.</p>
-<p><b>G3 / N3: IM-TAP starts by itself.</b> With <i>G3 / N3 · IM-TAP</i> or <i>Auto (USB)</i>, as soon as the Goggles 3 or N3 are on
-the cable IM-LINK runs the IM-TAP watchdog already installed on this PC, with no black window (nothing to tick, as on the Mac).
-It stops it when you change source, when an Integra is on the cable, or when you close the app. It installs nothing; if IM-TAP is
-not installed, Settings › Source says so. Older IM-TAP versions also open their own watchdog at every Windows logon. To turn that
-off: press <kbd>Win</kbd>+<kbd>R</kbd>, type <code>shell:startup</code> and move IM-TAP's file out of that folder (put it back to undo). Older
-IM-TAP versions use <i>Task Scheduler › Task Scheduler Library › IM-TAP Watchdog</i>: choose <i>Disable</i>.</p>
-<p><b>INTEGRA · IM-TAP</b> is for DJI Goggles Integra with IM-TAP already installed, on the USB-C cable. You need
-<code>adb.exe</code>, free from <a href="https://developer.android.com/tools/releases/platform-tools">Google</a>: press <b>Install adb</b> in <b>Settings › Source</b> and IM-LINK
-downloads it and sets it up. <b>Nothing to unzip or copy</b>, and you do it once: IM-LINK keeps it for the next versions.
-If you already have Google's zip, choose it with the second button, as it is. When you choose this source IM-LINK starts IM-TAP's
-<b>fast USB</b> on the goggles (the USB reconnects, it takes a few seconds) and stops it when you change source or close the
-app. If the fast USB is not available it reads the goggles' video dump through adb: then keep the O4 at 25 Mbit/s or less,
-or the delay grows. IM-LINK also turns the dump on and off, and deletes old closed dumps so the goggles' memory does not
-fill up. After each drone link the picture builds up in about a second.</p>
-<p><b>Order: the O4 goes on last.</b> 1) Goggles on, USB-C cable in the PC, O4 off. 2) Open IM-LINK and choose
-<b>INTEGRA · IM-TAP</b>. 3) Wait until IM-LINK says it is ready (up to about half a minute). 4) Turn on the O4. The goggles
-start the video dump only when the O4 links, and only if IM-LINK has already turned it on. Without the WinUSB driver keep
-the O4 on for one minute at most.</p>
-<p><b>Before you unplug the cable</b> press <b>Disconnect goggles</b> (at the top of the window, next to <i>Source</i>; not shown in full screen) and wait for <i>You can unplug the
-goggles now</i>. If you forgot, restart the goggles. Close IM-LINK on one computer before you plug the goggles into another.</p>
-<p><b>WinUSB driver (once per PC).</b> Windows can read the fast USB only with the WinUSB driver on that one interface. If it is
-missing, IM-LINK says so and uses adb. To add it, with the free tool <a href="https://zadig.akeo.ie">Zadig</a>:</p>
-<ol>
-  <li>O4 off. Plug in the Integra, choose <b>INTEGRA · IM-TAP</b> and wait for the yellow WinUSB message. Leave IM-LINK open: the
-      interface exists only while IM-TAP is running.</li>
-  <li>Open Zadig, <i>Options › List All Devices</i>, and leave <i>Ignore Hubs or Composite Parents</i> ticked.</li>
-  <li>Pick the entry <b>HaloOS video</b> with USB ID <b>2CA3 0021</b>. <b>Do not touch the other goggles entries</b> (ADB,
-      network, serial…): changing their driver breaks adb and the normal DJI cable. If you are not sure, stop.</li>
-  <li>Choose <b>WinUSB</b> as the new driver and click <i>Install Driver</i>. IM-LINK moves to the fast USB by itself in a few seconds.</li>
-</ol>
-<p>To undo it: Device Manager › right click on <i>HaloOS video</i> › <i>Uninstall device</i>, tick the box that removes the
-driver, then replug the cable.</p>
 
-<h2 id="phones">14. Phones (QR code)</h2>
+<h2 id="phones">13. Phones (QR code)</h2>
 <p>Friends can watch the <b>Output</b> video (the same that OBS, the recording and the live stream get) on their phones,
 in the browser: no app to install.</p>
 <ol>
@@ -313,7 +275,7 @@ The first time, <b>Windows Firewall</b> may ask about IM-LINK Win: choose <b>All
 <a href="#trouble">Troubleshooting</a>. Sharing is off by default and never turns on by itself; untick it to stop.
 It uses a port from 8080 to 8089.</p>
 
-<h2 id="trouble">15. Troubleshooting</h2>
+<h2 id="trouble">14. Troubleshooting</h2>
 <h3>Common problems (start here)</h3>
 <ol>
   <li><b>The app does not open.</b> Windows shows <i>“Windows protected your PC”</i>: click <b>More info › Run anyway</b>
@@ -321,14 +283,9 @@ It uses a port from 8080 to 8089.</p>
       <code>IM-LINK Win.exe</code> needs the files next to it.</li>
   <li><b>No video, goggles not found.</b> Goggles and drone on, <b>DJI Fly closed</b> on the phone, a USB-C <b>data</b> cable
       (some cables only charge). Goggles 3: <i>Settings › About › OTG Wired Connection to Computer</i> on. Choose the right
-      source: <i>G3 · DJI liveview</i> for Wi-Fi or the stock cable, <i>G3 / N3 · IM-TAP</i> if you installed IM-TAP,
-      or <i>Auto (USB)</i> to let IM-LINK pick it on the cable. Then unplug and replug the cable.</li>
-  <li><b>IM-TAP Installer says “ADB not found” or “missing PyUSB”.</b> Press <b>Prepare Windows (ADB + PyUSB)</b> on its first
-      screen and wait until it turns green.</li>
+      source: <i>G3 · DJI liveview</i> for Wi-Fi or the stock cable. Then unplug and replug the cable.</li>
   <li><b>Phones do not open the QR link.</b> The phone must be on the same Wi-Fi as the PC. The first time, allow IM-LINK
       Win when Windows Firewall asks (see the Firewall point below).</li>
-  <li><b>The picture stutters at 100 fps.</b> At 1080p100 the O4 sends H.265, which the PC decodes with the processor.
-      Close heavy apps, or lower the O4 bitrate to about 20–25 Mbit/s.</li>
 </ol>
 <h3>“Goggles not connected” / “Waiting for video from the goggles…”</h3>
 <ul>
@@ -355,7 +312,7 @@ will not start.</p>
 (paste it again with <i>Stream key…</i>) and, on YouTube, that live streaming is enabled on the channel
 (the first time YouTube can take up to 24 hours).</p>
 
-<h2 id="remove">16. Uninstall and privacy</h2>
+<h2 id="remove">15. Uninstall and privacy</h2>
 <ul>
   <li>Delete the IM-LINK Win folder.</li>
   <li>Settings: delete the folder <code>%APPDATA%\IM-LINK Win</code> (type it in the File Explorer address bar).</li>

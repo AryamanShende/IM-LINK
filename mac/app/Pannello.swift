@@ -95,14 +95,11 @@ final class Pannello: NSObject {
         angolo.addItems(withTitles: ["Top left", "Top right", "Bottom left", "Bottom right"])
         registra.addItems(withTitles: ["Output (as set here)", "Original from goggles", "Both (two files)", "Whole window (with panel)"])
         hdmiSorgente.addItems(withTitles: ["Output (clean, as set here)", "Raw video (lowest delay)"])
-        sorgente.addItems(withTitles: [Pannello.voceLiveview, Pannello.voceImtap])
+        sorgente.addItems(withTitles: [Pannello.voceLiveview])
         sorgente.item(at: 0)?.toolTip = "DJI Goggles 3, stock: the DJI liveview, about 10 Mbit/s, on Wi-Fi or USB-C."
-        sorgente.item(at: 1)?.toolTip = "DJI Goggles 3 with the IM-TAP mod: native video up to 60 Mbit/s."
         // Auto (24 dic 2026): sceglie da sola la sorgente sul cavo USB (SorgenteAuto.swift). Il Wi-Fi resta a mano.
         sorgente.insertItem(withTitle: Pannello.voceAuto, at: 0)
-        sorgente.item(at: 0)?.toolTip = "Looks at the goggles on the USB-C cable and picks the source: stock G3, G3 / N3 with IM-TAP, or Integra. For Wi-Fi choose G3 · DJI liveview."
-        sorgente.addItem(withTitle: SorgenteIntegra.voce)
-        sorgente.lastItem?.toolTip = SorgenteIntegra.aiuto
+        sorgente.item(at: 0)?.toolTip = "Looks at the stock Goggles 3 on the USB-C cable and uses the DJI liveview (OTG). For Wi-Fi choose G3 · DJI liveview."
         indirizzo.placeholderString = "127.0.0.1:5901"; indirizzo.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
         indirizzo.toolTip = "IM-TAP stream address: leave the default."
         intensita.minValue = 0; intensita.maxValue = 1
@@ -342,15 +339,6 @@ final class Pannello: NSObject {
     @objc private func premiCondividi() { azioneCondividi(condividi.state == .on) }
     /// indirizzo nil = spenta o senza rete; errore = motivo da mostrare.
     /// Sezione "Checked by IM-LINK" nella tab Source: si vede solo sui percorsi USB/IM-TAP.
-    func diagnostica(_ s: Diagnostica.Stato, mostra: Bool) {
-        checkSezione.isHidden = !mostra
-        func set(_ l: NSTextField, _ ok: Bool, _ si: String, _ no: String) {
-            l.stringValue = ok ? si : no; l.textColor = ok ? .systemGreen : .systemRed
-        }
-        set(statoAdb, s.adb, "found", "missing")
-        set(statoGoggles, s.goggles, "connected", "not found")
-        set(statoImtap, s.imtap, "installed", "not found")
-    }
 
     func condivisione(accesa: Bool, indirizzo: String?, telefoni: Int, errore: String?) {
         condividi.state = accesa ? .on : .off
@@ -460,15 +448,13 @@ final class Pannello: NSObject {
         sorgente.selectItem(withTitle: imp.imtap ? Pannello.voceImtap : Pannello.voceLiveview)
         var ind = imp.imtapIndirizzo
         indirizzo.placeholderString = "127.0.0.1:5901"
-        if imp.imtap && imp.integra { sorgente.selectItem(withTitle: SorgenteIntegra.voce); ind = ""; indirizzo.placeholderString = "USB-C cable (adb)" }
         if imp.auto { sorgente.selectItem(withTitle: Pannello.voceAuto); ind = ""; indirizzo.placeholderString = "USB-C cable" }
         if indirizzo.currentEditor() == nil || sorgente.indexOfSelectedItem != ultimaSorgente { indirizzo.stringValue = ind }
         ultimaSorgente = sorgente.indexOfSelectedItem
         sorgenteAlta.selectItem(at: ultimaSorgente)
         indirizzo.isEnabled = imp.imtap
         if imp.auto || (imp.imtap && imp.integra) { indirizzo.isEnabled = false }
-        scollegaAlto.isHidden = !(imp.imtap && imp.integra)
-        scollegaAlto.title = SorgenteIntegra.scollegata ? "Connect goggles" : "Disconnect goggles"
+        scollegaAlto.isHidden = true
         hdmiSorgente.isEnabled = !imp.hdmiSchermo.isEmpty
     }
 
@@ -637,18 +623,14 @@ final class Pannello: NSObject {
             if cambiata { imp.applicaAuto(nil) }    // poi la sorgente la mette main.swift, entro un secondo
         } else {
             imp.imtap = titolo != Pannello.voceLiveview
-            imp.integra = titolo == SorgenteIntegra.voce
+            imp.integra = false
             if !cambiata && titolo == Pannello.voceImtap { imp.imtapIndirizzo = a.isEmpty ? "127.0.0.1:5901" : a }   // cambiando sorgente il campo ha ancora l'indirizzo dell'altra
         }
-        if cambiata { SorgenteIntegra.scollegata = false }      // scegliendo la sorgente si ricollega
         mostraValori()
         cambiate(imp)
     }
     @objc private func premiRicentra() { inquadratura.doubleValue = 0; cambia(nil) }
     @objc private func premiScollega() {
-        SorgenteIntegra.scollegata.toggle()
-        mostraValori()
-        cambiate(imp)
     }
     @objc private func cambiaSorgenteAlta() {
         sorgente.selectItem(at: sorgenteAlta.indexOfSelectedItem)

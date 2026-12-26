@@ -37,11 +37,6 @@ constexpr uint16_t kSeme = 0xff98;
 constexpr double kAttesaBuco = 0.080;        // attesa di un pacchetto mancante prima di saltarlo
 constexpr double kMaxAttesa = 0.4;           // liveview DJI: decodifica più indietro di così, si riparte dal prossimo SPS
 constexpr size_t kMaxArretrato = 6000000;    // byte, solo per non riempire la memoria
-// IM-TAP dei G3: nel flusso non ci sono fotogrammi chiave (GDR), quindi buttare la coda lascia macchie e quadretti
-// finché la O4 non si ricollega (Mac, 24 dic 2026). Si decodifica tutto e lo schermo mostra solo l'ultima immagine
-// pronta; si butta solo oltre questo limite di sicurezza (stessi valori del Mac: scelti, non misurati).
-constexpr double kMaxAttesaTap = 5.0;
-constexpr size_t kMaxArretratoTap = 48u << 20;
 
 uint16_t u16(const uint8_t *p) { return uint16_t(p[0] | p[1] << 8); }
 
@@ -66,21 +61,6 @@ std::optional<size_t> trovaSPS(const std::vector<uint8_t> &d) {
     return std::nullopt;
 }
 
-/// IM-TAP, come il Mac dal 17 dic 2026 (build 20261217.2112): il tap può mandare H.264 o H.265. A ogni
-/// collegamento manda prima un'immagine grigia H.264 Baseline (SPS "67 42 …", un solo IDR da ~2,4 MB):
-/// si salta. Il flusso del drone parte dal primo SPS H.264 non Baseline (es. "67 64 …", High) oppure dal
-/// primo VPS H.265 ("40 01"). Restituisce la posizione (con lo zero in più dello start code a 4 byte)
-/// e se è H.265.
-std::optional<std::pair<size_t, bool>> trovaFlusso(const std::vector<uint8_t> &d) {
-    for (size_t i = 0; i + 5 < d.size(); i++) {
-        if (d[i] || d[i + 1] || d[i + 2] != 1) continue;
-        const uint8_t h = d[i + 3];
-        const bool vps = h == 0x40 && d[i + 4] == 0x01;
-        const bool sps = (h & 0x9f) == 7 && d[i + 4] != 66;          // profile_idc 66 = Baseline: il grigio
-        if (vps || sps) return std::make_pair(i > 0 && d[i - 1] == 0 ? i - 1 : i, vps);
-    }
-    return std::nullopt;
-}
 
 }  // namespace
 
@@ -94,32 +74,8 @@ void Ricevitore::parti() {
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
         svuota();
     }).detach();
-    std::thread([this] {
-        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
-        riceviImtap();
-    }).detach();
 }
 
-void Ricevitore::imtap(bool si, const std::string &indirizzo) {
-    {
-        std::lock_guard<std::mutex> l(lucchetto_);
-        imtapIndirizzo_ = indirizzo.empty() ? "auto" : indirizzo;
-        if (si != imtap_) { st_.imtap = si; st_.stato = Stato::senzaRete; st_.codec.clear(); }
-    }
-    std::lock_guard<std::mutex> l(mcoda_);
-    if (si != codaTap_) {
-        codaTap_ = si;
-        for (const Pezzo &p : pezzi_) arretrato_ -= p.dati.size();
-        pezzi_.clear();
-        cercaSPS_ = true;
-    }
-    imtap_ = si;
-}
-
-int Ricevitore::modoDecoder() {
-    std::lock_guard<std::mutex> l(mcoda_);
-    return codaTap_ ? (tapHevc_ ? 1 : 2) : 0;
-}
 
 // --- coda verso la decodifica
 
@@ -143,53 +99,18 @@ void Ricevitore::svuota() {
 void Ricevitore::metti(Dati d, double t) {
     std::lock_guard<std::mutex> l(mcoda_);
     const double vecchio = inLavoro_ ? t - *inLavoro_ : pezzi_.empty() ? 0 : t - pezzi_.front().arrivo;
-    const double maxAttesa = codaTap_ ? kMaxAttesaTap : kMaxAttesa;
-    const size_t maxArretrato = codaTap_ ? kMaxArretratoTap : kMaxArretrato;
-    if ((vecchio > maxAttesa || arretrato_ > maxArretrato) && !cercaSPS_ && !maiSaltare_) {
+    const double maxAttesa = kMaxAttesa;
+    const size_t maxArretrato = kMaxArretrato;
+    if ((vecchio > maxAttesa || arretrato_ > maxArretrato) && !cercaSPS_) {
         for (const Pezzo &p : pezzi_) arretrato_ -= p.dati.size();
         pezzi_.clear();
-        // IM-TAP (H.264 o H.265): il decoder ha già i parametri, si riparte subito da questo pezzo (lo schermo
-        // aspetta un fotogramma chiave, max 2 s).
-        // Liveview DJI: si riparte dal prossimo SPS.
-        if (codaTap_) salto_ = true; else cercaSPS_ = true;
+        cercaSPS_ = true;                    // si riparte dal prossimo SPS
         std::lock_guard<std::mutex> s(lucchetto_);
         st_.salti++;
     }
-    // Cambiando risoluzione la O4 può passare da H.265 a H.264 e ritorno (1080p100 → 4K, visto sul Mac il 21 dic 2026):
-    // il dump nuovo arriva nello stesso flusso, in USB e in adb, senza ricollegarsi. Se compaiono i parametri dell'altro
-    // codec si riparte da lì. I blocchi tagliano dove capita: si guarda anche a cavallo con la fine del blocco prima.
-    if (maiSaltare_ && codaTap_) {
-        const size_t prima = codaPrima_.size();
-        Dati t;
-        t.reserve(prima + d.size());
-        t.insert(t.end(), codaPrima_.begin(), codaPrima_.end());
-        t.insert(t.end(), d.begin(), d.end());
-        codaPrima_.assign(t.end() - ptrdiff_t(std::min<size_t>(t.size(), 8)), t.end());
-        if (!cercaSPS_) {
-            if (const auto f = trovaFlusso(t); f && f->second != tapHevc_) {
-                registroIntegra(f->second ? "codec cambiato: H.264 -> H.265" : "codec cambiato: H.265 -> H.264");
-                d.assign(t.begin() + ptrdiff_t(f->first), t.end());
-                cercaSPS_ = true;
-                nascondiFino = adesso() + 1.5;      // l'immagine si ricostruisce a strisce, come alla partenza
-            }
-        }
-    }
-    if (cercaSPS_) {                        // si parte (o riparte) solo da un SPS (IM-TAP: SPS H.264 o VPS H.265)
+    if (cercaSPS_) {                        // si parte (o riparte) solo da un SPS
         std::optional<size_t> i;
-        if (codaTap_) {
-            const auto f = trovaFlusso(d);
-            if (!f) return;
-            i = f->first;
-            if (f->second != tapHevc_) {        // codec cambiato (nuovo collegamento): via i pezzi dell'altro
-                for (const Pezzo &p : pezzi_) arretrato_ -= p.dati.size();
-                pezzi_.clear();
-                tapHevc_ = f->second;
-            }
-            const char *c = tapHevc_ ? "H.265" : "H.264";
-            std::lock_guard<std::mutex> s(lucchetto_);
-            if (st_.codec != c) fprintf(stderr, "IM-TAP: flusso %s\n", c);
-            st_.codec = c;
-        } else {
+        {
             i = trovaSPS(d);
             if (!i) return;
         }
@@ -238,11 +159,9 @@ std::vector<Scheda> schede() {
     return v;
 }
 
-/// Goggles DJI sul cavo (kG3, kN3, kAltri), per il nome sotto il disegno e il semaforo (come SorgenteAuto del Mac).
-/// N3: tra i dispositivi USB 2ca3:0020 (G3 e N3) uno col nome "Goggles_N3 -<seriale>" (visto sul Mac il 22 dic 2026).
+/// Goggles DJI sul cavo, per il nome sotto il disegno e il semaforo (come SorgenteAuto del Mac).
 /// Su Windows il nome dato dai goggles è la "descrizione riportata dal bus"; si guardano anche nome e descrizione del
-/// dispositivo. Si cerca "GOGGLES_N3", non solo "N3", che potrebbe stare nel seriale di un G3. 2ca3:0021 è G3 se il
-/// nome dice GOGGLES3, altrimenti altri goggles. Le interfacce (&MI_) non contano: sono lo stesso dispositivo.
+/// dispositivo. 2ca3:0021 è G3 se il nome dice GOGGLES3, altrimenti altri goggles. Le interfacce (&MI_) non contano.
 int cercaGoggles() {
     static const DEVPROPKEY kBus = { { 0x540b947e, 0x8b40, 0x45bc, { 0xa8, 0xa2, 0x6a, 0x0b, 0x89, 0x4c, 0xbd, 0xa2 } }, 4 };
     const HDEVINFO set = SetupDiGetClassDevsW(nullptr, L"USB", nullptr, DIGCF_PRESENT | DIGCF_ALLCLASSES);
@@ -264,8 +183,7 @@ int cercaGoggles() {
             if (SetupDiGetDeviceRegistryPropertyW(set, &d, p, nullptr, reinterpret_cast<BYTE *>(u), sizeof u - 2, nullptr)) { nomi += L"|"; nomi += u; }
         }
         for (wchar_t &c : nomi) c = wchar_t(towupper(c));
-        if (nomi.find(L"GOGGLES_N3") != std::wstring::npos) r |= kN3;
-        else if (p20 || nomi.find(L"GOGGLES3") != std::wstring::npos) r |= kG3;
+        if (p20 || nomi.find(L"GOGGLES3") != std::wstring::npos) r |= kG3;
         else r |= kAltri;
     }
     SetupDiDestroyDeviceInfoList(set);
@@ -285,20 +203,19 @@ bool deiGoggles(const std::string &nome) {
 }
 
 std::atomic<int> g_goggles{ 0 };
-std::atomic<bool> g_n3InCorso{ false };
-std::atomic<double> g_n3Visto{ -10 };
+std::atomic<bool> g_cercaInCorso{ false };
+std::atomic<double> g_cercaVisto{ -10 };
 
 }  // namespace
 
 int gogglesSulCavo() {
-    if (adesso() - g_n3Visto > 1 && !g_n3InCorso.exchange(true)) {
-        g_n3Visto = adesso();
-        std::thread([] { g_goggles = cercaGoggles(); g_n3InCorso = false; }).detach();
+    if (adesso() - g_cercaVisto > 1 && !g_cercaInCorso.exchange(true)) {
+        g_cercaVisto = adesso();
+        std::thread([] { g_goggles = cercaGoggles(); g_cercaInCorso = false; }).detach();
     }
     return g_goggles;
 }
 
-bool n3SulCavo() { return (gogglesSulCavo() & kN3) != 0; }
 
 void Ricevitore::ricevi() {
     WSADATA wd;
@@ -370,11 +287,11 @@ void Ricevitore::ricevi() {
             if (soloCavo) wifiOk = false;                           // Auto: il Wi-Fi si sceglie solo a mano
             const bool viaCavo = cavo == Cavo::pronto;
             if (viaCavo != usb) { punta(viaCavo); rete = false; }   // cambio di strada: sessione nuova
-            const bool c = (viaCavo || wifiOk) && !imtap_;          // con IM-TAP il liveview DJI resta chiuso
+            const bool c = viaCavo || wifiOk;
             if (c && !rete) nuovaSessione(ora);
             rete = c;
             cambia([&](Statistiche &x) { x.usb = viaCavo; x.cavo = cavo; x.cavoIndice = indice; });
-            if (!c && !imtap_) cambia([](Statistiche &x) { x.stato = Stato::senzaRete; x.pronto = false; });
+            if (!c) cambia([](Statistiche &x) { x.stato = Stato::senzaRete; x.pronto = false; });
         }
         if (!rete) { Sleep(200); continue; }
 
@@ -445,229 +362,3 @@ void Ricevitore::ricevi() {
     }
 }
 
-// --- IM-TAP (TCP, H.264 o H.265)
-
-namespace {
-
-/// Connessione TCP con attesa massima di 2 s. INVALID_SOCKET se non risponde.
-SOCKET collega(const std::string &host, uint16_t porta) {
-    SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    if (s == INVALID_SOCKET) return s;
-    sockaddr_in a = {};
-    a.sin_family = AF_INET;
-    a.sin_port = htons(porta);
-    if (inet_pton(AF_INET, host.c_str(), &a.sin_addr) != 1) { closesocket(s); return INVALID_SOCKET; }
-    u_long nb = 1;
-    ioctlsocket(s, FIONBIO, &nb);
-    if (connect(s, reinterpret_cast<const sockaddr *>(&a), sizeof a) != 0) {
-        if (WSAGetLastError() != WSAEWOULDBLOCK) { closesocket(s); return INVALID_SOCKET; }
-        fd_set w, e;
-        FD_ZERO(&w); FD_SET(s, &w);
-        FD_ZERO(&e); FD_SET(s, &e);
-        timeval tv = { 2, 0 };
-        if (select(0, nullptr, &w, &e, &tv) != 1 || FD_ISSET(s, &e)) { closesocket(s); return INVALID_SOCKET; }
-    }
-    nb = 0;
-    ioctlsocket(s, FIONBIO, &nb);
-    DWORD ms = 500;
-    setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char *>(&ms), sizeof ms);
-    BOOL uno = TRUE;
-    setsockopt(s, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char *>(&uno), sizeof uno);
-    int mb = 4 << 20;
-    setsockopt(s, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char *>(&mb), sizeof mb);
-    return s;
-}
-
-}  // namespace
-
-const wchar_t *cartellaNeutra() {
-    static const std::wstring d = [] { wchar_t w[MAX_PATH] = {}; GetSystemDirectoryW(w, MAX_PATH); return std::wstring(w); }();
-    return d.c_str();
-}
-
-namespace {
-std::wstring g_adbNostro;                    // vuoto = il servizio adb girava già (altro programma): non si tocca
-std::atomic<bool> g_adbFinito{ false };
-}  // namespace
-
-bool adbFinito() { return g_adbFinito; }
-
-void spegniAdb() {
-    g_adbFinito = true;
-    if (g_adbNostro.empty()) return;
-    std::wstring riga = L"\"" + g_adbNostro + L"\" kill-server";
-    STARTUPINFOW si = { sizeof si };
-    PROCESS_INFORMATION pi = {};
-    if (!CreateProcessW(nullptr, riga.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, cartellaNeutra(), &si, &pi)) return;
-    if (WaitForSingleObject(pi.hProcess, 3000) == WAIT_TIMEOUT) TerminateProcess(pi.hProcess, 1);
-    CloseHandle(pi.hProcess);
-    CloseHandle(pi.hThread);
-}
-
-void adbInUso(const std::wstring &adb) {
-    static std::once_flag una;
-    std::call_once(una, [&] {
-        ULONG n = 0;
-        GetExtendedTcpTable(nullptr, &n, FALSE, AF_INET, TCP_TABLE_BASIC_LISTENER, 0);
-        std::vector<uint8_t> b(n + 4096);
-        n = ULONG(b.size());
-        if (GetExtendedTcpTable(b.data(), &n, FALSE, AF_INET, TCP_TABLE_BASIC_LISTENER, 0) == NO_ERROR) {
-            const auto *t = reinterpret_cast<const MIB_TCPTABLE *>(b.data());
-            for (DWORD i = 0; i < t->dwNumEntries; i++) if (ntohs(u_short(t->table[i].dwLocalPort)) == 5037) return;
-        }
-        g_adbNostro = adb;
-    });
-}
-
-std::wstring trovaAdb() {
-    wchar_t p[MAX_PATH];
-    if (const std::wstring m = adbRicordato() + L"\\adb.exe"; GetFileAttributesW(m.c_str()) != INVALID_FILE_ATTRIBUTES) return m;
-    if (GetModuleFileNameW(nullptr, p, MAX_PATH)) {
-        std::wstring d(p);
-        d = d.substr(0, d.rfind(L'\\') + 1);
-        for (const wchar_t *x : { L"adb.exe", L"platform-tools\\adb.exe" })
-            if (GetFileAttributesW((d + x).c_str()) != INVALID_FILE_ATTRIBUTES) return d + x;
-        // zip di Google estratto accanto all'app così com'è: platform-tools-latest-windows\\platform-tools\\adb.exe
-        WIN32_FIND_DATAW t;
-        HANDLE c = FindFirstFileW((d + L"platform-tools*").c_str(), &t);
-        if (c != INVALID_HANDLE_VALUE) {
-            std::wstring trovato;
-            do {
-                if (!(t.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) continue;
-                for (const wchar_t *x : { L"\\adb.exe", L"\\platform-tools\\adb.exe" })
-                    if (trovato.empty() && GetFileAttributesW((d + t.cFileName + x).c_str()) != INVALID_FILE_ATTRIBUTES) trovato = d + t.cFileName + x;
-            } while (trovato.empty() && FindNextFileW(c, &t));
-            FindClose(c);
-            if (!trovato.empty()) return trovato;
-        }
-    }
-    if (SearchPathW(nullptr, L"adb.exe", nullptr, MAX_PATH, p, nullptr)) return p;
-    if (DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", p, MAX_PATH); n > 0 && n < MAX_PATH) {
-        const std::wstring s = std::wstring(p) + L"\\Android\\Sdk\\platform-tools\\adb.exe";
-        if (GetFileAttributesW(s.c_str()) != INVALID_FILE_ATTRIBUTES) return s;
-    }
-    return {};
-}
-
-namespace {
-
-void esegui(const std::wstring &adb, const std::wstring &argomenti) {
-    if (adbFinito()) return;
-    adbInUso(adb);
-    std::wstring riga = L"\"" + adb + L"\" " + argomenti;
-    STARTUPINFOW si = { sizeof si };
-    PROCESS_INFORMATION pi = {};
-    if (!CreateProcessW(nullptr, riga.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, cartellaNeutra(), &si, &pi)) return;
-    if (WaitForSingleObject(pi.hProcess, 5000) == WAIT_TIMEOUT) TerminateProcess(pi.hProcess, 1);
-    CloseHandle(pi.hProcess);
-    CloseHandle(pi.hThread);
-}
-
-/// "adb forward tcp:P tcp:P": il flusso dei goggles sul cavo arriva a 127.0.0.1. Non cambia niente sui goggles.
-void adbForward(uint16_t porta, bool rifai) {
-    static std::wstring adb;
-    if (adb.empty()) adb = trovaAdb();               // può arrivare anche ad app aperta
-    if (adb.empty()) return;
-    const std::wstring p = L"tcp:" + std::to_wstring(porta);
-    if (rifai) esegui(adb, L"forward --remove " + p);
-    esegui(adb, L"forward " + p + L" " + p);
-}
-
-bool haIndirizzoIn(uint32_t rete) {
-    for (const Scheda &x : schede())
-        for (uint32_t a : x.ip) if ((a & 0xffffff00) == rete) return true;
-    return false;
-}
-
-}  // namespace
-
-void Ricevitore::riceviImtap() {
-    WSADATA wd;
-    if (WSAStartup(MAKEWORD(2, 2), &wd) != 0) return;
-    auto cambia = [&](auto f) { std::lock_guard<std::mutex> l(lucchetto_); f(st_); };
-    double adbProvato = -10;
-    double ricollegatoSenzaImmagini = -100;          // ultima volta che ci si è ricollegati per "dati senza immagini"
-    size_t prossimo = 0;                             // "auto": quale indirizzo provare
-    std::vector<char> buf(256 << 10);
-    for (;;) {
-        if (!imtap_) { Sleep(300); continue; }
-        std::string a;
-        { std::lock_guard<std::mutex> l(lucchetto_); a = imtapIndirizzo_; }
-        if (a == kIntegra) { riceviIntegra(a); continue; }
-        if (a == kIntegraOff) { scollegaIntegra(a); continue; }
-        // "auto": cavo (Windows ha già il driver della scheda di rete dei goggles), Wi-Fi dei goggles, adb
-        std::string host = "127.0.0.1";
-        uint16_t porta = 5901;
-        if (a == "auto") {
-            std::vector<const char *> prove;
-            if (haIndirizzoIn(0xc0a83c00)) prove.push_back("192.168.60.2");   // cavo: 192.168.60.0/24
-            if (haIndirizzoIn(0xc0a80200)) prove.push_back("192.168.2.1");    // Wi-Fi dei goggles
-            prove.push_back("127.0.0.1");                                     // adb forward
-            host = prove[prossimo % prove.size()];
-        } else {
-            const size_t d = a.find(':');
-            host = a.substr(0, d);
-            if (d != std::string::npos) porta = uint16_t(std::max(1, std::min(65535, atoi(a.c_str() + d + 1))));
-        }
-        const std::string dove = host + ":" + std::to_string(porta);
-        const SOCKET s = collega(host, porta);
-        if (s == INVALID_SOCKET) {
-            cambia([&](Statistiche &x) { x.stato = Stato::senzaRete; x.imtapDove = dove; x.pronto = false; });
-            if (host.rfind("127.", 0) == 0 && adesso() - adbProvato > 5) { adbProvato = adesso(); adbForward(porta, false); }
-            prossimo++;                              // "auto": la prossima volta il prossimo indirizzo
-            Sleep(a == "auto" ? 300 : 1000);
-            continue;
-        }
-        fprintf(stderr, "IM-TAP: collegato a %s\n", dove.c_str());
-        cambia([&](Statistiche &x) { x.stato = Stato::attesa; x.imtapDove = dove; });
-        { std::lock_guard<std::mutex> l(mcoda_); cercaSPS_ = true; }
-        // I pezzi TCP vanno così come sono al decoder: è il parser di libavcodec a ricomporre i fotogrammi.
-        double ultimoDato = adesso(), datiDal = -1;
-        size_t datiQui = 0;
-        bool chiesto = false;
-        ricollegaOra_ = false;
-        for (;;) {
-            std::string ora_a;
-            { std::lock_guard<std::mutex> l(lucchetto_); ora_a = imtapIndirizzo_; }
-            if (!imtap_ || ora_a != a) break;
-            if (ricollegaOra_.exchange(false)) { chiesto = true; break; }
-            const int n = recv(s, buf.data(), int(buf.size()), 0);
-            const double ora = adesso();
-            if (n > 0) {
-                metti(Dati(buf.begin(), buf.begin() + n), ora);
-                if (ora - ultimoDato > 3) datiDal = ora;    // dati ripartiti dopo un silenzio (O4 riaccesa)
-                if (datiDal < 0) datiDal = ora;
-                ultimoDato = ora; datiQui += size_t(n);
-                cambia([n](Statistiche &x) { x.stato = Stato::video; x.pronto = true; x.byte += uint64_t(n); x.ricevuti++; });
-                // Arrivano dati ma nessuna immagine da più di 4 s (es. la O4 cambia codec a metà): ci si ricollega e il codec
-                // si riconosce di nuovo. Più dei 2 s che lo schermo aspetta un'immagine pulita, e al massimo ogni 15 s:
-                // ogni nuovo collegamento sporca l'immagine dei G3 (come il Mac, 24 dic 2026).
-                const double im = std::max(datiDal, ultimaImmagine.load());
-                if (ora - im > 4 && ora - ricollegatoSenzaImmagini > 15) {
-                    ricollegatoSenzaImmagini = ora;
-                    fprintf(stderr, "IM-TAP: dati senza immagini da 4 s, ricollego\n");
-                    chiesto = true;
-                    break;
-                }
-            } else if (n == 0 || WSAGetLastError() != WSAETIMEDOUT || ora - ultimoDato > 20) {
-                break;                               // chiuso, errore o niente dati da 20 s: si ricollega
-            } else if (datiQui == 0 && ora - ultimoDato > 15 && !statistiche().pronto) {
-                // Come il Mac: lo streamer tiene aperto ma tace. Con la O4 spenta non si accorge che il collegamento di
-                // prima è finito e ci serve solo al primo fotogramma: accendere la O4 è proprio quello che lo sblocca.
-                cambia([](Statistiche &x) { x.pronto = true; });
-            } else if (ora - ultimoDato > 3) {
-                // O4 spenta o link perso: si resta collegati SENZA ricollegarsi. Ogni nuovo collegamento alla 5901 lascia
-                // macchie viola e quadretti nelle zone ferme finché la O4 non si ricollega (Mac, 24 dic 2026).
-                cambia([](Statistiche &x) { if (x.stato == Stato::video) x.stato = Stato::attesa; });
-            }
-        }
-        if (!chiesto && adesso() - ultimoDato <= 20) cambia([](Statistiche &x) { x.pronto = false; });   // chiuso dai goggles
-        closesocket(s);
-        fprintf(stderr, chiesto ? "IM-TAP: ricollego per un fotogramma chiave\n" : "IM-TAP: scollegato\n");
-        if (chiesto) continue;
-        // Cavo staccato e riattaccato: il vecchio "adb forward" può restare in ascolto ma non portare più
-        // ai goggles (si collega e si chiude subito, zero byte). Lo si rifà.
-        if (datiQui == 0 && host.rfind("127.", 0) == 0 && adesso() - adbProvato > 3) { adbProvato = adesso(); adbForward(porta, true); }
-        Sleep(500);
-    }
-}

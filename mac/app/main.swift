@@ -5,6 +5,10 @@ import AVFoundation
 import CoreImage
 import UniformTypeIdentifiers
 
+/// Pro sbloccato? Nella build giornaliera di Ivan e nella Lite è sempre true. Solo nella build di rilascio
+/// Pro (./costruisci.sh --pro) dipende dalla chiave Gumroad verificata.
+func proAttivo() -> Bool { true }
+
 /// "0.3 (build 20261210.1950)" dal pacchetto; "prova" se lanciata fuori dall'app.
 let versione: String = {
     let i = Bundle.main.infoDictionary
@@ -391,11 +395,7 @@ final class App: NSObject, NSApplicationDelegate {
         let c = condivisione
         pannello?.condivisione(accesa: c.acceso, indirizzo: c.indirizzo, telefoni: c.telefoni, errore: c.errore)
     }
-    let diagnostica = Diagnostica()
-    func mostraDiagnostica() {
-        // Solo sui percorsi che usano adb/IM-TAP: Auto, Integra, IM-TAP. Sullo stock DJI liveview non serve.
-        pannello?.diagnostica(diagnostica.stato, mostra: imp.auto || imp.imtap || imp.integra)
-    }
+    func mostraDiagnostica() {}   // Lite: niente sezione "Checked by IM-LINK"
     private var tasti: [NSMenuItem] = []      // scorciatoie di una sola lettera: spente mentre si scrive
     private var tutti: [Registrazione] { [regUscita, regOriginale, regNativo, regFinestra.reg] }
     let syphon = iml_syphon_new("Goggles")
@@ -430,12 +430,11 @@ final class App: NSObject, NSApplicationDelegate {
         self.prova = prova
     }
 
+
     func applicationDidFinishLaunching(_ n: Notification) {
         menu()
         vista = Vista(schermo)
         pannello = Pannello(imp) { [unowned self] n in self.cambiaImpostazioni(n) }
-        diagnostica.cambiato = { [unowned self] in self.mostraDiagnostica() }
-        diagnostica.accendi(); mostraDiagnostica()
         pannello!.azioneRec = { [unowned self] in self.registra(nil) }
         pannello!.azioneReplay = { [unowned self] in self.salvaReplay(nil) }
         pannello!.azioneRallenty = { [unowned self] in self.rallenta(nil) }
@@ -795,7 +794,8 @@ final class App: NSObject, NSApplicationDelegate {
         // Goggles staccati e riattaccati (o cambiati): l'immagine ferma è di prima, si torna alla schermata col semaforo
         if s.stato == .senzaRete { riagganciati = true } else if video && fps > 0.5 { riagganciati = false }
         let cavo = SorgenteAuto.cavoRecente(), sulCavo = cavo != SorgenteAuto.Cavo()
-        var luce = filtroLuce.passo(Luce.scegli(s, integra: imp.integra, scollegata: SorgenteIntegra.scollegata, sulCavo: sulCavo, tapInArrivo: imp.auto && auto.tapInArrivo),
+        let scollegataIntegra = false
+        var luce = filtroLuce.passo(Luce.scegli(s, integra: imp.integra, scollegata: scollegataIntegra, sulCavo: sulCavo, tapInArrivo: imp.auto && auto.tapInArrivo),
                                     sulCavo: sulCavo, video: video, ora: ora)
         if let k = CommandLine.arguments.firstIndex(of: "--prova-luce"), k + 1 < CommandLine.arguments.count {
             luce = [.rosso(Luce.staccati), .giallo(Luce.aspetta), .verde(Luce.accendi)][(Int(CommandLine.arguments[k + 1]) ?? 0) % 3]
@@ -803,7 +803,6 @@ final class App: NSObject, NSApplicationDelegate {
         vista.semaforo.luce = luce
         let pausa = collegati && !riagganciati && schermo.misura != nil && !CommandLine.arguments.contains("--prova-intro")
         vista.attesa.isHidden = video || pausa
-        diagnostica.videoImtap = video && s.via == .imtap   // video IM-TAP/Integra in arrivo (via imtap): IM-TAP c'è di sicuro
         vista.velo.isHidden = !pausa; vista.cartelloPausa.isHidden = !pausa
         if video || pausa { vista.apertura?.fine() }        // col video già pronto l'apertura si interrompe
         vista.scena.accesa = !video && !collegati && vista.apertura == nil
@@ -821,29 +820,6 @@ final class App: NSObject, NSApplicationDelegate {
         case .senzaRete where s.via == .demo:
             (colore, testo) = (.systemRed, "DEMO: can't play the file")
             vista.spiega("This video can't be played", s.erroreUsb + "\n\nChoose another DVR video (MP4, H.264 or H.265) from the IM-LINK menu, or go back to the goggles.")
-        case .senzaRete where s.via == .imtap && imp.integra && SorgenteIntegra.scollegata:
-            let ok = s.erroreUsb == SorgenteIntegra.sicura
-            (colore, testo) = (giallo, ok ? "INTEGRA: disconnected" : "INTEGRA: disconnecting")
-            vista.spiega(ok ? "You can unplug the goggles now" : "Disconnecting the goggles…",
-                         ok ? "The Integra is back to normal. To use it here again, press Connect goggles in the panel (Source)." : "Keep the cable plugged in.\n\n" + s.erroreUsb)
-        case .senzaRete where s.via == .imtap && imp.integra:
-            (colore, testo) = (.systemRed, "INTEGRA: no stream")
-            vista.spiega("Waiting for the Integra video",
-                         "Plug the Integra (with IM-TAP) into the Mac with the USB-C cable and link the drone: IM-LINK turns on the goggles' video dump and reads it through adb. "
-                         + "To go back to the normal DJI video choose Video source › G3 · DJI liveview in the panel." + (s.erroreUsb.isEmpty ? "" : "\n\n" + s.erroreUsb))
-        case .senzaRete where s.via == .imtap:
-            (colore, testo) = (.systemRed, "IM-TAP: no stream")
-            vista.spiega("Waiting for the IM-TAP stream",
-                         "IM-TAP must be running on the goggles. On the USB-C cable keep the address 127.0.0.1:5901: the app runs adb forward by itself. "
-                         + "On the goggles' Wi-Fi use 192.168.2.1:5901. To go back to the normal DJI video choose Video source › DJI liveview in the panel."
-                         + (s.erroreUsb.isEmpty ? "" : "\n\n" + s.erroreUsb))
-        case .senzaRete where AdbIntegra.collegatiRecenti().n3:
-            // Gli N3 non hanno la liveview DJI: niente Share Liveview, e la porta 9003 sul cavo non risponde (sessione N3, 22 dic 2026)
-            (colore, testo) = (.systemRed, "N3: no DJI liveview")
-            vista.spiega("Goggles N3 have no DJI liveview: use IM-TAP",
-                         "The Goggles N3 don't have Share Liveview, and their USB-C cable gives no DJI video. With IM-TAP installed on the N3, "
-                         + "choose Video source › G3 / N3 · IM-TAP in the panel and keep the address 127.0.0.1:5901."
-                         + (s.erroreUsb.isEmpty ? "" : "\n\nUSB: " + s.erroreUsb))
         case .senzaRete where imp.auto:
             (colore, testo) = (.systemRed, "Goggles not connected")
             vista.spiega("Plug in the goggles with a USB-C data cable",
@@ -856,17 +832,6 @@ final class App: NSObject, NSApplicationDelegate {
                          "Turn on Share Liveview on the goggles, then choose the DJI\u{2011}GOGGLES3\u{2011}… network from the Mac's Wi-Fi menu. "
                          + "Or plug in a USB-C data cable and turn on Settings › About › OTG Wired Connection to Computer. The video starts by itself."
                          + (s.erroreUsb.isEmpty ? "" : "\n\nUSB: " + s.erroreUsb))
-        case .attesa where s.via == .imtap && imp.integra:
-            // l'O4 va accesa per ultima: i goggles creano il dump al link solo se il flag c'è già
-            if s.erroreUsb.contains("fast USB connected") {
-                (colore, testo) = (giallo, "INTEGRA: ready, turn on the O4")
-                vista.spiega("Ready: turn on the O4",
-                             "The Integra is connected on the fast USB. If the O4 is already on, turn it off, wait 5 seconds and turn it on again.")
-            } else {
-                (colore, testo) = (giallo, "INTEGRA: getting ready")
-                vista.spiega("Getting the Integra ready…",
-                             "Keep the O4 off for now: it takes about 20 seconds." + (s.erroreUsb.isEmpty ? "" : "\n\n" + s.erroreUsb))
-            }
         case .attesa:
             (colore, testo) = (giallo, "Waiting for video")
             vista.spiega("Waiting for video from the goggles…",
@@ -941,8 +906,6 @@ final class App: NSObject, NSApplicationDelegate {
             as1 = [(s.via == .demo ? "● DEMO · " + (rx.demo?.lastPathComponent ?? "") : "● LINK " + fonte + " " + filo, .white)]
             let codec = (s.via == .imtap || s.via == .demo) && !s.codec.isEmpty ? s.codec : "H.264"
             as1.append((codec + (schermo.misura.map { " \($0.0)×\($0.1)" } ?? ""), grigio))
-            if imp.integra { let o = AvvisoIntegra.impostazioneO4(fpsOSD); if !o.isEmpty { as1.append((o, grigio)) } }
-            if imp.integra { let a = AvvisoIntegra.testo; if !a.isEmpty { as1.append(("⚠ " + a, giallo)) } }
         }
         // il pallino prende il colore dello stato, il resto della riga resta bianco
         let a = NSMutableAttributedString(attributedString: Vista.righe(as1, destra: false))
@@ -1179,17 +1142,15 @@ final class App: NSObject, NSApplicationDelegate {
 
     /// Indirizzo del flusso TCP: quello di IM-TAP, oppure quello scritto a mano per un'altra mod (privato).
     private func indirizzoFlusso(_ i: Impostazioni) -> String {
-        if i.integra { return SorgenteIntegra.scollegata ? SorgenteIntegra.indirizzoScollegata : SorgenteIntegra.indirizzo }
         return i.auto ? "127.0.0.1:5901" : i.imtapIndirizzo    // Auto: solo cavo, mai un indirizzo Wi-Fi rimasto salvato
     }
     /// Goggles e sorgente per la scritta in alto sul RAW: "G3 · IM-TAP", "INTEGRA · IM-TAP", ...
     private var etichettaFonte: String {
         if imp.integra { return "INTEGRA · IM-TAP" }
-        return AdbIntegra.collegatiRecenti().n3 ? "N3 · IM-TAP" : "G3 · IM-TAP"
+        return "G3 · IM-TAP"
     }
     /// Nome della sorgente TCP nelle scritte: IM-TAP o TCP.
     private var nomeFonte: String {
-        if imp.integra { return SorgenteIntegra.nome }
         return "IM-TAP"
     }
 
