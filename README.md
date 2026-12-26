@@ -10,8 +10,8 @@
 </p>
 
 <p align="center">
-  <a href="../../releases/download/mac-v0.14/IM-LINK-Mac-0.14.dmg"><img src="https://img.shields.io/badge/Download%20for%20Mac-v0.14-fed401?style=for-the-badge&logo=apple&logoColor=white&labelColor=111111" alt="Download for Mac"></a>
-  <a href="../../releases/download/win-v0.14/IM-LINK-Win-0.14.zip"><img src="https://img.shields.io/badge/Download%20for%20Windows-v0.14-fed401?style=for-the-badge&logo=windows&logoColor=white&labelColor=111111" alt="Download for Windows"></a>
+  <a href="../../releases/download/mac-v0.14.1/IM-LINK-Mac-0.14.1.dmg"><img src="https://img.shields.io/badge/Download%20for%20Mac-v0.14.1-fed401?style=for-the-badge&logo=apple&logoColor=white&labelColor=111111" alt="Download for Mac"></a>
+  <a href="../../releases/download/win-v0.14.1/IM-LINK-Win-0.14.1.zip"><img src="https://img.shields.io/badge/Download%20for%20Windows-v0.14.1-fed401?style=for-the-badge&logo=windows&logoColor=white&labelColor=111111" alt="Download for Windows"></a>
 </p>
 
 <p align="center">
@@ -34,15 +34,15 @@
 
 | | Version | Download | Needs |
 |---|---|---|---|
-| 🍎 **IM-LINK Mac** | 0.14 | [**IM-LINK-Mac-0.14.dmg**](../../releases/download/mac-v0.14/IM-LINK-Mac-0.14.dmg) | macOS 14+, Apple Silicon (M1 or later) |
-| 🪟 **IM-LINK Win** | 0.14 | [**IM-LINK-Win-0.14.zip**](../../releases/download/win-v0.14/IM-LINK-Win-0.14.zip) | Windows 10/11, 64-bit |
+| 🍎 **IM-LINK Mac** | 0.14.1 | [**IM-LINK-Mac-0.14.1.dmg**](../../releases/download/mac-v0.14.1/IM-LINK-Mac-0.14.1.dmg) | macOS 14+, Apple Silicon (M1 or later) |
+| 🪟 **IM-LINK Win** | 0.14.1 | [**IM-LINK-Win-0.14.1.zip**](../../releases/download/win-v0.14.1/IM-LINK-Win-0.14.1.zip) | Windows 10/11, 64-bit |
 | 🐧 IM-LINK Linux | — | coming soon | Linux |
 
 All versions: [Releases](../../releases).
 
 > **New in 0.14** — a fresh look and sharing to phones:
 > a **redesigned side panel**, **share the live video to phones with a QR code**, and the
-> **Control Room** view with a replay strip (10/20/30/60 s, save clip). See [all changes](../../releases/tag/mac-v0.14).
+> **Control Room** view with a replay strip (10/20/30/60 s, save clip). In 0.14.1, Replay is an on-air rewind. See [all changes](../../releases/tag/mac-v0.14.1).
 >
 > If something doesn't work on your setup, or you have ideas and requests, please open an
 > [Issue](../../issues) or write to [@\_ivanmole\_](https://www.instagram.com/_ivanmole_/) on Instagram.
@@ -195,7 +195,7 @@ IM-LINK code: [MIT](LICENSE). Third-party software and references, with their li
 [NOTICE](NOTICE) (Mac: [mac/NOTICE](mac/NOTICE), Windows: [win/NOTICE](win/NOTICE)).
 
 - [FFmpeg](https://ffmpeg.org) (LGPL 2.1+) for H.264/H.265 decoding, as separate, replaceable libraries.
-  Source: `ffmpeg-8.1.1.tar.xz` in the [Mac 0.14](../../releases/tag/mac-v0.14) and [Win 0.14](../../releases/tag/win-v0.14) releases.
+  Source: `ffmpeg-8.1.1.tar.xz` in the [Mac 0.14.1](../../releases/tag/mac-v0.14.1) and [Win 0.14.1](../../releases/tag/win-v0.14.1) releases.
 - [Syphon Framework](https://github.com/Syphon/Syphon-Framework) (BSD) for OBS output on Mac.
 - [DJI Goggles Bridge](https://github.com/Evols/dji-goggles-bridge) by Baptiste Hutteau and contributors
   (CC BY 4.0), reference for the USB-C cable input.
