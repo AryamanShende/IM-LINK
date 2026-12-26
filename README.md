@@ -10,8 +10,9 @@
 </p>
 
 <p align="center">
-  <a href="../../releases/download/mac-v0.14.1/IM-LINK-Mac-0.14.1.dmg"><img src="https://img.shields.io/badge/Download%20for%20Mac-v0.14.1-fed401?style=for-the-badge&logo=apple&logoColor=white&labelColor=111111" alt="Download for Mac"></a>
-  <a href="../../releases/download/win-v0.14.1/IM-LINK-Win-0.14.1.zip"><img src="https://img.shields.io/badge/Download%20for%20Windows-v0.14.1-fed401?style=for-the-badge&logo=windows&logoColor=white&labelColor=111111" alt="Download for Windows"></a>
+  <a href="../../releases"><img src="https://img.shields.io/github/v/release/IMFPV/IM-LINK?filter=mac-v*&style=for-the-badge&logo=apple&logoColor=white&label=Download%20for%20Mac&labelColor=111111&color=fed401" alt="Download for Mac"></a>
+  <a href="../../releases"><img src="https://img.shields.io/github/v/release/IMFPV/IM-LINK?filter=win-v*&style=for-the-badge&logo=windows&logoColor=white&label=Download%20for%20Windows&labelColor=111111&color=fed401" alt="Download for Windows"></a>
+  <a href="https://molex6.gumroad.com/l/galqlz"><img src="https://img.shields.io/badge/IM--LINK%20Pro-%E2%82%AC5-ff8c00?style=for-the-badge&labelColor=111111" alt="IM-LINK Pro"></a>
 </p>
 
 <p align="center">
@@ -34,11 +35,13 @@
 
 | | Version | Download | Needs |
 |---|---|---|---|
-| 🍎 **IM-LINK Mac** | 0.14.1 | [**IM-LINK-Mac-0.14.1.dmg**](../../releases/download/mac-v0.14.1/IM-LINK-Mac-0.14.1.dmg) | macOS 14+, Apple Silicon (M1 or later) |
-| 🪟 **IM-LINK Win** | 0.14.1 | [**IM-LINK-Win-0.14.1.zip**](../../releases/download/win-v0.14.1/IM-LINK-Win-0.14.1.zip) | Windows 10/11, 64-bit |
+| 🍎 **IM-LINK Mac** | ![](https://img.shields.io/github/v/release/IMFPV/IM-LINK?filter=mac-v*&label=&color=fed401) | [**Download ↗**](../../releases) | macOS 14+, Apple Silicon (M1 or later) |
+| 🪟 **IM-LINK Win** | ![](https://img.shields.io/github/v/release/IMFPV/IM-LINK?filter=win-v*&label=&color=fed401) | [**Download ↗**](../../releases) | Windows 10/11, 64-bit |
 | 🐧 IM-LINK Linux | — | coming soon | Linux |
 
 All versions: [Releases](../../releases).
+
+> 🎥 **Want the drone's native video on Goggles 3, N3 and Integra, plus creator tools (Reel, trick markers, pilot PIP, frame-by-frame)?** → **[IM-LINK Pro — €5 ↗](https://molex6.gumroad.com/l/galqlz)** (one-time, Mac + Windows). The core app stays free and open.
 
 > **New in 0.14** — a fresh look and sharing to phones:
 > a **redesigned side panel**, **share the live video to phones with a QR code**, and the
@@ -195,7 +198,7 @@ IM-LINK code: [MIT](LICENSE). Third-party software and references, with their li
 [NOTICE](NOTICE) (Mac: [mac/NOTICE](mac/NOTICE), Windows: [win/NOTICE](win/NOTICE)).
 
 - [FFmpeg](https://ffmpeg.org) (LGPL 2.1+) for H.264/H.265 decoding, as separate, replaceable libraries.
-  Source: `ffmpeg-8.1.1.tar.xz` in the [Mac 0.14.1](../../releases/tag/mac-v0.14.1) and [Win 0.14.1](../../releases/tag/win-v0.14.1) releases.
+  Source: `ffmpeg-8.1.1.tar.xz`, attached to each [release](../../releases).
 - [Syphon Framework](https://github.com/Syphon/Syphon-Framework) (BSD) for OBS output on Mac.
 - [DJI Goggles Bridge](https://github.com/Evols/dji-goggles-bridge) by Baptiste Hutteau and contributors
   (CC BY 4.0), reference for the USB-C cable input.
