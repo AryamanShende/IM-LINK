@@ -273,16 +273,16 @@ void Pannello::cursoreA(const Zona &z, int x) {
 }
 
 const wchar_t *const *Pannello::nomiSchede() {
-    static const wchar_t *const n[kSchede] = { L"Source", L"Image", L"Color", L"Record", L"Live", L"Share", L"Output" };
+    static const wchar_t *const n[kSchede] = { L"Source", L"SISNET", L"", L"Record", L"Live", L"Phones", L"Output" };
     return n;
 }
 
 namespace {
 /// Icone della colonna (Segoe MDL2 Assets, in Windows 10 e 11) e suggerimenti, come Pannello.voci del Mac.
-const wchar_t *const kIcone[Pannello::kSchede] = { L"\uE88E", L"\uE722", L"\uE9E9", L"\uE7C8", L"\uEC05", L"\uED14", L"\uE7F4" };
+const wchar_t *const kIcone[Pannello::kSchede] = { L"\uE88E", L"\uE71B", L"\uE9E9", L"\uE7C8", L"\uEC05", L"\uED14", L"\uE7F4" };
 const wchar_t *const kAiutiSezioni[Pannello::kSchede] = {
-    L"Where the video comes from", L"Stabilization, lens, zoom and format", L"Color, LUT and logo",
-    L"What gets recorded, replay and recordings folder", L"Live streaming, microphone and music", L"Share the video with programs on this PC and with phones", L"Window layout, OBS and second screen",
+    L"Where the video comes from", L"Get the video link and connect SISNET", L"",
+    L"What gets recorded, replay and recordings folder", L"Live streaming, microphone and music", L"Share the video to phones with a QR code", L"Window layout, OBS and second screen",
 };
 }  // namespace
 
@@ -371,6 +371,7 @@ int Pannello::mouse(HWND f, UINT msg, int x, int y, int ruota) {
         }
         case pulsante:
             switch (z.id) {
+            case kCopia: return copia;
             case kRec: return rec;
             case kVai: return vai;
             case kChiave: return chiave;
@@ -422,8 +423,9 @@ Cartello Pannello::disegna(int w, int h, int dpi) {
         HBRUSH b3 = CreateSolidBrush(RGB(44, 44, 44));
         FillRect(dc, &bordoF, b3);
         DeleteObject(b3);
-        for (int i = 0, posto = 0; i < kSchede; i++) {
-            if (!visibile(i)) { schede_[i] = {}; continue; }
+        schede_[2] = {};                             // Color: tolta
+        int posto = 0;
+        for (const int i : { int(kSisnet), 0, 3, 4, int(kTelefoni), 6 }) {   // SISNET per prima
             const int vx = w + (wf - k(54)) / 2, vy = k(10) + posto++ * (k(46) + k(4));
             const RECT v = { vx, vy, vx + k(54), vy + k(46) };
             schede_[i] = v;
@@ -442,7 +444,7 @@ Cartello Pannello::disegna(int w, int h, int dpi) {
             DeleteObject(fi);
             p.testo({ v.left - k(4), v.bottom - k(18), v.right + k(4), v.bottom - k(3) }, nomiSchede()[i], 10, FW_MEDIUM, c, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
             // pallino: la funzione è accesa anche a sezione chiusa (registrazione rossa, diretta arancione, telefoni verde)
-            const bool luce = (i == 3 && registrando) || (i == 4 && inDiretta) || (i == kTelefoni && telAcceso);
+            const bool luce = (i == 3 && registrando) || (i == 4 && inDiretta) || (i == kTelefoni && telAcceso && imp.condividiRete) || (i == kSisnet && telQuanti > 0);
             if (luce) {
                 HBRUSH bp = CreateSolidBrush(i == 3 ? kRosso : i == 4 ? RGB(0xff, 0x9f, 0x0a) : RGB(0x32, 0xd7, 0x4b));
                 HGDIOBJ vb = SelectObject(dc, bp), vp = SelectObject(dc, GetStockObject(NULL_PEN));
@@ -611,26 +613,64 @@ Cartello Pannello::disegna(int w, int h, int dpi) {
             y += a + k(7);
         }
         break;
-    case kTelefoni: {                                // Share: /video per questo PC, e volendo i telefoni (QR)
+    case kSisnet: {                                  // il collegamento da copiare in SISNET, e a che punto siamo
+        constexpr COLORREF kVerde = RGB(0x32, 0xd7, 0x4b);
+        const bool ok = telAcceso && telErrore.empty() && telPorta > 0;
+        gruppo(L"Video link for SISNET");
+        {
+            const RECT r = { sx, y, sx + interno, y + k(38) };
+            if (ok) zona(kCopia, pulsante, r, L"Click to copy the link.");
+            p.tondo(r, k(8), RGB(10, 10, 10));
+            p.testo(r, ok ? link() : L"Sharing is off", 14, FW_SEMIBOLD, ok ? kBianco : kSpento, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+            y += k(38) + k(8);
+        }
+        {
+            const RECT r = { sx, y, sx + interno, y + k(42) };
+            zona(ok ? kCopia : kCondividi, ok ? pulsante : casella, r, ok ? L"Copies the link. Then paste it in SISNET." : L"Turns the video link on.");
+            p.tondo(r, k(10), copiato ? kVerde : kAccento);
+            p.testo(r, !ok ? L"Turn on sharing" : copiato ? L"\u2713  Copied: now paste it in SISNET" : L"Copy link", copiato ? 13 : 15, FW_BOLD, RGB(12, 16, 22),
+                    DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+            y += k(42) + k(10);
+        }
+        auto riga = [&](const std::wstring &s, COLORREF c, int pt = 12) {
+            const int a = p.altezzaTesto(interno, s, pt) + k(2);
+            p.testo({ sx, y, sx + interno, y + a }, s, pt, FW_NORMAL, c, DT_WORDBREAK);
+            y += a + k(6);
+        };
+        if (!telErrore.empty()) riga(L"Not available: " + std::wstring(telErrore.begin(), telErrore.end()) + L".", kRosso);
+        else if (ok && telPorta != 8080)
+            riga(L"Another program is using port 8080, so the link has changed. Copy it again and paste the new one in SISNET.", kGiallo);
+        gruppo(L"In SISNET");
+        static const wchar_t *passi[3] = { L"Open Companion cockpit.", L"Set Stream to Custom URL.", L"Paste the link in URL and press Connect." };
+        for (int i = 0; i < 3; i++) {
+            const int d = k(20);
+            p.tondo({ sx, y, sx + d, y + d }, d, RGB(24, 41, 62));
+            p.testo({ sx, y, sx + d, y + d }, std::to_wstring(i + 1), 11, FW_BOLD, kAccento, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+            p.testo({ sx + d + k(9), y, sx + interno, y + d }, passi[i], 12, FW_NORMAL, kBianco, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+            y += d + k(8);
+        }
+        riga(L"If SISNET says \u201cStream unreachable\u201d, press Retry video stream there.", kSecondario, 11);
+        gruppo(L"Status");
+        auto stato = [&](const std::wstring &s, COLORREF c) {
+            const int a = k(20);
+            p.tondo({ sx + k(2), y + a / 2 - k(4), sx + k(10), y + a / 2 + k(4) }, k(8), c);
+            p.testo({ sx + k(20), y, sx + interno, y + a }, s, 12, FW_NORMAL, kBianco, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+            y += a + k(4);
+        };
+        stato(videoArriva ? L"Goggles: video arriving" : L"Goggles: no video yet", videoArriva ? kVerde : kGiallo);
+        stato(!ok ? L"Link: off" : telQuanti == 0 ? L"SISNET: not connected yet" : telQuanti == 1 ? L"SISNET: connected"
+                  : std::to_wstring(telQuanti) + L" viewers connected", !ok ? kRosso : telQuanti ? kVerde : kGiallo);
+        if (!telTempi.empty()) riga(telTempi, kSecondario, 11);
+        gruppo(L"Options");
+        rigaCasella(kCondividi, L"Keep the video link on", telAcceso, L"The link works as soon as STX Link opens, for programs on this PC only.");
+        break;
+    }
+    case kTelefoni: {                                // Phones: anche i telefoni sulla stessa rete (QR)
         auto riga = [&](const std::wstring &s, COLORREF c) {
             const int a = p.altezzaTesto(interno, s, 11) + k(4);
             p.testo({ sx, y, sx + interno, y + a }, s, 11, FW_NORMAL, c, DT_WORDBREAK);
             y += a + k(7);
         };
-        gruppo(L"This PC");
-        rigaCasella(kCondividi, L"Share video at /video", telAcceso,
-                    L"Sends the live video to programs on this PC. It starts with the app; turn it off here if you do not need it.");
-        if (!telAcceso) riga(L"Off.", kSecondario);
-        else if (!telErrore.empty()) riga(L"Not available: " + std::wstring(telErrore.begin(), telErrore.end()) + L".", kRosso);
-        else {
-            riga(L"http://127.0.0.1:" + std::to_wstring(telPorta) + L"/video", kBianco);
-            if (telPorta != 8080)
-                riga(L"Port 8080 is used by another program, so a viewer set to 8080 will not find the video. Close that program: "
-                     L"STX Link goes back to 8080 by itself when nobody is watching.", kRosso);
-            riga(telQuanti == 0 ? L"Nobody is watching." : telQuanti == 1 ? L"1 viewer connected" : std::to_wstring(telQuanti) + L" viewers connected",
-                 telQuanti > 0 ? RGB(0x32, 0xd7, 0x4b) : kSecondario);
-            if (!telTempi.empty()) riga(telTempi, kSecondario);
-        }
         gruppo(L"Phones \u00B7 same Wi-Fi");
         rigaCasella(kCondividiRete, L"Also share to phones", imp.condividiRete,
                     L"Anyone on the same network can then watch: there is no password. Phones open the page in their browser, no app needed.");

@@ -8,9 +8,11 @@ STX Link.exe is all you need: it runs from any folder. The text files are licens
    Settings > About > OTG Wired Connection to Computer.
 3. Connect a USB-C data cable and open STX Link.exe. The first time Windows
    asks for permission to set up the cable: choose Yes.
-4. Point your viewer at  http://127.0.0.1:8080/video
-   It is on as soon as the app opens. Only this PC can see it, unless you turn
-   on Share > Also share to phones.
+4. In STX Link open the SISNET tab and press Copy link (or Ctrl+C).
+   In SISNET: Companion cockpit > Stream: Custom URL > paste in URL > Connect.
+   The link is on as soon as STX Link opens. Until the goggles send video,
+   SISNET shows "Waiting for video"; then the live picture starts by itself.
+   Only this PC can use the link. For phones, see the Phones tab.
 
 Keys: F full screen, Tab settings, O data, W OSD/Regia, U raw/output,
 R record, S save replay, Shift+S save clip, M slow-mo, B mark, L live.

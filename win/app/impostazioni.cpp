@@ -67,10 +67,10 @@ Impostazioni Impostazioni::carica() {
     i.micVol = limita(num("micVol", 1), 0, 2);
     i.musica = txt("musica");
     i.musicaVol = limita(num("musicaVol", 0.3), 0, 1);
-    i.pannello = num("pannello", 0) != 0;
-    // sezioni: 0 Source, 3 Record, 4 Live, 5 Share, 6 Output (1 Image e 2 Color tolte)
-    i.scheda = int(limita(num("sezione", 0), 0, 6));
-    if (i.scheda == 1 || i.scheda == 2) i.scheda = 0;
+    i.pannello = num("pannello", 1) != 0;
+    // sezioni: 0 Source, 1 SISNET, 3 Record, 4 Live, 5 Phones, 6 Output (2 Color tolta)
+    i.scheda = int(limita(num("sezione", 1), 0, 6));
+    if (i.scheda == 2) i.scheda = 1;
     i.condividi = num("condividi", 1) != 0;
     i.condividiRete = num("condividiRete", 0) != 0;
     i.osd = num("osd", 1) != 0;

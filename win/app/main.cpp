@@ -1090,12 +1090,40 @@ bool aggiornaTelefoni() {
     const bool male = a && p != Telefoni::kPorta, era = g_pan.telAcceso && g_pan.telPorta != Telefoni::kPorta;
     if (male != era || (male && p != g_pan.telPorta)) {
         std::wstring t = kTitolo;
-        if (male) t += p ? L"  \u2013  PORT 8080 IS BUSY: /video is on port " + std::to_wstring(p) : std::wstring(L"  \u2013  /video is off: no free port");
+        if (male) t += p ? L"  \u2013  PORT 8080 IS BUSY: copy the new link from the SISNET tab, port " + std::to_wstring(p) : std::wstring(L"  \u2013  /video is off: no free port");
         SetWindowTextW(g_finestra, t.c_str());
-        if (male) avviso(L"Port 8080 is used by another program: your viewer will not find /video. Close that program.", 20);
+        if (male) avviso(L"Port 8080 is used by another program, so the link has changed: copy it again from the SISNET tab", 20);
     }
     g_pan.telAcceso = a; g_pan.telQuanti = n; g_pan.telIndirizzo = i; g_pan.telErrore = e; g_pan.telPorta = p; g_pan.telTempi = tempi;
     return true;
+}
+
+double g_copiatoFino = 0;                // "Copied" sul pulsante, per qualche secondo
+int g_portaCopiata = 0;                  // il collegamento copiato usa questa porta: non la si cambia più da soli
+
+/// Copia il collegamento per SISNET (pulsante o Ctrl+C).
+void copiaLink(HWND f) {
+    if (!g_tel.acceso() || !g_tel.porta()) { avviso(L"The video link is off: turn it on in the SISNET tab"); return; }
+    g_pan.telPorta = g_tel.porta();
+    const std::wstring t = g_pan.link();
+    bool ok = false;
+    for (int i = 0; i < 10 && !ok; i++) {            // gli Appunti possono essere in uso da un altro programma per un attimo
+        if (!OpenClipboard(f)) { Sleep(20); continue; }
+        EmptyClipboard();
+        if (HGLOBAL m = GlobalAlloc(GMEM_MOVEABLE, (t.size() + 1) * sizeof(wchar_t))) {
+            if (void *p = GlobalLock(m)) { memcpy(p, t.c_str(), (t.size() + 1) * sizeof(wchar_t)); GlobalUnlock(m); }
+            ok = SetClipboardData(CF_UNICODETEXT, m) != nullptr;
+            if (!ok) GlobalFree(m);
+        }
+        CloseClipboard();
+        if (!ok) break;
+    }
+    if (!ok) { avviso(L"Could not copy the link: try again"); return; }
+    g_portaCopiata = g_tel.porta();
+    g_copiatoFino = adesso() + 4;
+    g_pan.copiato = true;
+    avviso(L"Link copied: paste it in SISNET \u203A Companion cockpit \u203A URL");
+    aggiornaPannello();
 }
 
 /// Accende o spegne /video secondo le impostazioni.
@@ -1352,8 +1380,10 @@ LRESULT CALLBACK messaggi(HWND f, UINT m, WPARAM w, LPARAM l) {
         const bool rec = g_regU.vuoleRegistrare() || g_regO.vuoleRegistrare() || origRec() || g_regF.vuoleRegistrare();
         const int sec = rec ? int(std::max({ ru.secondi, ro.secondi, g_regF.reg.stato().secondi, origSec() })) : -1;
         static int giri = 0;
-        if (++giri % 8 == 0) g_tel.riprova();        // ogni 2 s, solo se la 8080 era occupata
+        if (++giri % 8 == 0 && g_portaCopiata != g_tel.porta()) g_tel.riprova();   // ogni 2 s, solo se la 8080 era occupata
         bool ridisegna = statoDiretta();
+        if (const bool v = g_rx && g_rx->statistiche().stato == Stato::video; v != g_pan.videoArriva) { g_pan.videoArriva = v; ridisegna = true; }
+        if (g_pan.copiato && adesso() > g_copiatoFino) { g_pan.copiato = false; ridisegna = true; }
         ridisegna |= aggiornaTelefoni();
         if (g_pan.rallentando != g_rallenty.attivo()) { g_pan.rallentando = g_rallenty.attivo(); ridisegna = true; }
         if (sec != g_recMostrato) {
@@ -1432,6 +1462,7 @@ LRESULT CALLBACK messaggi(HWND f, UINT m, WPARAM w, LPARAM l) {
         else if (a & Pannello::ridisegna) aggiornaPannello();
         if (a & Pannello::apriChiudi) pannelloSiNo();
         if (a & Pannello::telefoni) { applicaCondivisione(); g_daSalvare = true; aggiornaPannello(); }
+        if (a & Pannello::copia) copiaLink(f);
         if (a & Pannello::rec) premiRec();
         if (a & Pannello::replay) premiReplay();
         if (a & Pannello::intero) schermoIntero(f);
@@ -1514,6 +1545,7 @@ LRESULT CALLBACK messaggi(HWND f, UINT m, WPARAM w, LPARAM l) {
         if (w == 'W') cambiaVista();
         if (w == 'B') segnaMomento();
         aggiornaComandi();
+        if (w == 'C' && GetKeyState(VK_CONTROL) < 0) { copiaLink(f); return 0; }
         if (w == 'C') { int due = 2; g_permesso.compare_exchange_strong(due, 0); SetEvent(g_sveglia); }
         return 0;
     case WM_DPICHANGED: {

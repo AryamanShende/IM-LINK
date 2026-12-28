@@ -5,6 +5,7 @@
 #include <wincodec.h>
 #include <objbase.h>
 #include "telefoni.h"
+#include "colori.h"
 #include "tempo.h"
 #include <algorithm>
 #include <cstring>
@@ -48,6 +49,70 @@ bool mandaTutto(SOCKET c, const char *p, size_t n) {
         p += k; n -= size_t(k);
     }
     return true;
+}
+
+/// Valore di un'intestazione della richiesta (nome in minuscolo), vuoto se manca.
+std::string intestazione(const std::string &r, const std::string &nome) {
+    size_t i = r.find("\r\n");
+    while (i != std::string::npos && i + 2 < r.size()) {
+        const size_t da = i + 2, fine = r.find("\r\n", da), dp = r.find(':', da);
+        if (fine == std::string::npos || fine == da) break;
+        if (dp != std::string::npos && dp < fine) {
+            std::string k = r.substr(da, dp - da);
+            for (char &x : k) x = char(tolower(static_cast<unsigned char>(x)));
+            if (k == nome) {
+                const size_t v = r.find_first_not_of(' ', dp + 1);
+                return v < fine ? r.substr(v, fine - v) : std::string();
+            }
+        }
+        i = fine;
+    }
+    return {};
+}
+
+/// Un programma con l'interfaccia web (SISNET) può leggere il video solo se glielo si permette. Si dice di sì ai programmi
+/// di questo PC, non a un sito qualunque aperto nel browser.
+std::string permessi(const std::string &origine) {
+    bool ok = false;
+    for (const char *s : { "tauri://localhost", "http://tauri.localhost", "https://tauri.localhost", "http://localhost", "https://localhost",
+                           "http://127.0.0.1", "https://127.0.0.1" }) {
+        const size_t n = std::strlen(s);
+        if (origine.compare(0, n, s) == 0 && (origine.size() == n || origine[n] == ':')) ok = true;
+    }
+    if (!ok) return {};
+    return "Access-Control-Allow-Origin: " + origine + "\r\nVary: Origin\r\nAccess-Control-Allow-Methods: GET, HEAD, OPTIONS\r\n"
+           "Access-Control-Allow-Headers: *\r\nAccess-Control-Allow-Private-Network: true\r\n";
+}
+
+/// Cartello mandato finché i goggles non danno video: chi si collega vede subito qualcosa, non un errore.
+void cartelloAttesa(std::vector<uint8_t> &px, int &w, int &h, int &passo) {
+    w = 1440; h = 1080; passo = w * 3;
+    px.assign(size_t(passo) * size_t(h), 0);
+    BITMAPINFO bi = {};
+    bi.bmiHeader = { sizeof(BITMAPINFOHEADER), w, -h, 1, 24, BI_RGB, 0, 0, 0, 0, 0 };
+    void *p = nullptr;
+    HDC dc = CreateCompatibleDC(nullptr);
+    HBITMAP b = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &p, nullptr, 0);
+    if (b) {
+        HGDIOBJ v = SelectObject(dc, b);
+        SetBkMode(dc, TRANSPARENT);
+        auto scrivi = [&](const wchar_t *t, int y, int alto, int peso, COLORREF c) {
+            HFONT f = CreateFontW(-alto, 0, 0, 0, peso, 0, 0, 0, DEFAULT_CHARSET, 0, 0, ANTIALIASED_QUALITY, 0, L"Segoe UI");
+            HGDIOBJ vf = SelectObject(dc, f);
+            SetTextColor(dc, c);
+            RECT r = { 0, y, w, y + alto * 2 };
+            DrawTextW(dc, t, -1, &r, DT_CENTER | DT_SINGLELINE | DT_NOPREFIX);
+            SelectObject(dc, vf);
+            DeleteObject(f);
+        };
+        scrivi(L"Connected to STX Link", 440, 64, FW_BOLD, kAccentoGdi);
+        scrivi(L"Waiting for video from the goggles", 550, 44, FW_NORMAL, RGB(235, 235, 235));
+        GdiFlush();
+        std::memcpy(px.data(), p, px.size());
+        SelectObject(dc, v);
+        DeleteObject(b);
+    }
+    DeleteDC(dc);
 }
 
 void rispondi(SOCKET c, const char *stato, const char *tipo, const std::string &corpo) {
@@ -317,6 +382,15 @@ void Telefoni::codifica() {
     double prima = 0, passoMedio = 0;
     IWICImagingFactory *wic = nullptr;
     CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic));
+    if (wic) {
+        std::vector<uint8_t> px;
+        int w, h, passo;
+        cartelloAttesa(px, w, h, passo);
+        auto j = std::make_shared<const std::vector<uint8_t>>(jpeg(wic, px, w, h, passo));
+        std::lock_guard<std::mutex> l(m_);
+        if (!j->empty()) cartello_ = std::move(j);
+        cv_.notify_all();
+    }
     for (;;) {
         AVFrame *f = nullptr;
         double arrivo = 0;
@@ -376,33 +450,53 @@ void Telefoni::servi(uintptr_t cc) {
     setsockopt(c, SOL_SOCKET, SO_SNDBUF, reinterpret_cast<const char *>(&coda), sizeof coda);
     char b[8192];
     const int n = recv(c, b, sizeof b - 1, 0);
-    std::string via;
+    std::string via, extra;
+    bool testa = false, prima = false;               // HEAD: solo le intestazioni; OPTIONS: "posso chiedere?"
     if (n > 0) {
         b[n] = 0;
         const std::string r(b);
-        if (r.rfind("GET ", 0) == 0) via = r.substr(4, r.find(' ', 4) - 4);
+        extra = permessi(intestazione(r, "origin"));
+        testa = r.rfind("HEAD ", 0) == 0;
+        prima = r.rfind("OPTIONS ", 0) == 0;
+        const size_t q = r.find(' ');
+        if (r.rfind("GET ", 0) == 0 || testa || prima) via = r.substr(q + 1, r.find(' ', q + 1) - q - 1);
         else if (n > 0) via = "!";
     }
     via = via.substr(0, via.find('?'));
-    if (via == "!") rispondi(c, "405 Method Not Allowed", "text/plain", "GET only");
+    if (via.size() > 1 && via.back() == '/') via.pop_back();
+    if (prima) {
+        const std::string h = "HTTP/1.1 204 No Content\r\n" + extra + "Allow: GET, HEAD, OPTIONS\r\nConnection: close\r\n\r\n";
+        mandaTutto(c, h.data(), h.size());
+    } else if (via == "!") rispondi(c, "405 Method Not Allowed", "text/plain", "GET only");
     else if (via == "/" || via == "/index.html") rispondi(c, "200 OK", "text/html; charset=utf-8", kPagina);
     else if (via == "/video") {
-        const std::string h = "HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=imlink\r\n"
-                              "Cache-Control: no-cache, no-store, must-revalidate\r\nPragma: no-cache\r\nConnection: close\r\n\r\n--imlink\r\n";
-        if (mandaTutto(c, h.data(), h.size())) {
+        const std::string h = "HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=imlink\r\n" + extra +
+                              "Cache-Control: no-cache, no-store, must-revalidate\r\nPragma: no-cache\r\nConnection: close\r\n\r\n" + (testa ? "" : "--imlink\r\n");
+        if (mandaTutto(c, h.data(), h.size()) && !testa) {
             clienti_++;
             cambiato();
             uint64_t visto;                          // si parte dalla prossima immagine, mai da una vecchia
             { std::lock_guard<std::mutex> l(m_); visto = numero_; }
+            const double via0 = adesso();
+            double ultima = via0, cartelloAl = -10;  // ultima immagine vera e ultimo cartello mandati
             for (;;) {
                 std::shared_ptr<const std::vector<uint8_t>> j;
                 {
                     std::unique_lock<std::mutex> l(m_);
-                    cv_.wait_for(l, std::chrono::seconds(1), [&] { return !acceso_ || numero_ != visto; });
+                    cv_.wait_for(l, std::chrono::milliseconds(150), [&] { return !acceso_ || numero_ != visto; });
                     if (!acceso_) break;
-                    if (numero_ == visto || !jpeg_) continue;
-                    visto = numero_;
-                    j = jpeg_;
+                    const double ora = adesso();
+                    if (numero_ != visto && jpeg_) {
+                        visto = numero_;
+                        j = jpeg_;
+                        ultima = ora;
+                    } else {
+                        // niente video: subito all'inizio, poi dopo 2 s senza immagini, il cartello una volta al secondo.
+                        // Meglio di un'immagine ferma che sembra dal vivo, e chi guarda non pensa che siamo spariti.
+                        if (!cartello_ || ora - cartelloAl < 1 || (ora - ultima < 2 && ultima != via0)) continue;
+                        cartelloAl = ora;
+                        j = cartello_;
+                    }
                 }
                 // Il separatore va subito dopo l'immagine, non prima della successiva: molti programmi mostrano una
                 // parte solo quando vedono il separatore che la chiude, e resterebbero indietro di un fotogramma.

@@ -1,5 +1,5 @@
 // Pannello impostazioni come IM-LINK Mac: a destra, largo 280 punti, si apre e si chiude con Tab. Dal 24 dic 2026, come
-// sul Mac (Fianco.swift), accanto c'è una colonna di icone sempre in vista (Source · Record · Live · Share ·
+// sul Mac (Fianco.swift), accanto c'è una colonna di icone sempre in vista (SISNET · Source · Record · Live · Phones ·
 // Output):
 // ogni icona apre solo la sua sezione, ripremendola il pannello si chiude. I comandi (Rec, Replay,
 // Slow-mo, Live, Raw/Output) stanno nella barra sopra il video (main.cpp). Disegnato con GDI in un'immagine che il
@@ -14,13 +14,16 @@
 class Pannello {
 public:
     enum Azione { nulla = 0, cambiate = 1, rec = 2, replay = 4, intero = 8, ridisegna = 16, vai = 32, chiave = 64,
-                  rallenty = 128, cartella = 4096, apriChiudi = 16384, telefoni = 32768,
+                  rallenty = 128, cartella = 4096, apriChiudi = 16384, telefoni = 32768, copia = 65536,
     };
     static int larghezza(int dpi) { return MulDiv(280, dpi, 96); }
     static int fianco(int dpi) { return MulDiv(62, dpi, 96); }      // colonna di icone (come Fianco.larghezza del Mac)
     static constexpr int kSchede = 7;
-    static constexpr int kTelefoni = 5;          // sezione Share
-    static constexpr bool visibile(int i) { return i != 1 && i != 2; }   // Image e Color tolte
+    static constexpr int kSisnet = 1;            // sezione SISNET (al posto di Image; Color, la 2, non c'è più)
+    static constexpr int kTelefoni = 5;          // sezione Phones
+    /// Il collegamento al video da incollare in un altro programma di questo PC.
+    std::wstring link() const { return L"http://127.0.0.1:" + std::to_wstring(telPorta) + L"/video"; }
+    bool videoArriva = false, copiato = false;   // stato da mostrare nella sezione SISNET
     static const wchar_t *const *nomiSchede();
     /// Suggerimento sotto il mouse (coordinate del pannello), nullptr se non c'è.
     const wchar_t *aiuto(int x, int y) const;
@@ -55,7 +58,7 @@ private:
         kInquadra, kLum, kCon, kSat, kAzzera, kLut, kLutForza, kLogo, kAngolo, kLogoImg, kLogoDim, kObs, kHdmi,
         kHdmiSorgente, kVai, kSorgente,
         kServizio, kChiave, kQualita, kMic, kMicVol, kMusica, kMusicaVol,
-        kRallenty, kLogoScegli, kFinestra, kCartella, kCondividi, kCondividiRete, kCentra,
+        kRallenty, kLogoScegli, kFinestra, kCartella, kCondividi, kCondividiRete, kCentra, kCopia,
     };
     enum Tipo { pulsante, casella, tendina, cursore, testo };   // testo: solo per il suggerimento
     struct Zona { Id id; Tipo tipo; RECT r; bool attivo; const wchar_t *aiuto; };

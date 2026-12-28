@@ -57,6 +57,7 @@ private:
     std::vector<uintptr_t> aperti_;          // socket dei telefoni, per chiuderli allo spegnimento
     AVFrame *daFare_ = nullptr;              // ultima immagine da codificare
     std::shared_ptr<const std::vector<uint8_t>> jpeg_;   // ultima JPEG pronta
+    std::shared_ptr<const std::vector<uint8_t>> cartello_;   // "Waiting for video", finché non c'è video
     Tempi tempi_;
     std::vector<Misura> misure;
     uint64_t numero_ = 0;                    // cresce a ogni JPEG nuova
