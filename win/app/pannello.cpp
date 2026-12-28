@@ -266,7 +266,7 @@ int Pannello::mouse(HWND f, UINT msg, int x, int y, int ruota) {
         if (preso_ >= 0) { preso_ = -1; if (GetCapture() == f) ReleaseCapture(); }
         for (int i = 0; i < kSchede; i++) {
             if (!PtInRect(&schede_[i], POINT{ x, y })) continue;
-            if (aperto && i == imp.scheda) return apriChiudi;
+            if (aperto && i == imp.scheda) return imp.solo ? nulla : apriChiudi;
             imp.scheda = i; scorri_ = 0;
             return aperto ? cambiate : cambiate | apriChiudi;
         }
@@ -303,6 +303,7 @@ int Pannello::mouse(HWND f, UINT msg, int x, int y, int ruota) {
             if (z.id == kReplay) imp.replay = !imp.replay;
             if (z.id == kObs) imp.obs = !imp.obs;
             if (z.id == kCondividi) { imp.condividi = !imp.condividi; return telefoni; }
+            if (z.id == kSolo) imp.solo = !imp.solo;
             if (z.id == kSuono) imp.suono = !imp.suono;
             return cambiate;
         case tendina: {
@@ -503,6 +504,12 @@ Cartello Pannello::disegna(int w, int h, int dpi) {
         y += a + k(7);
     };
 
+    if (imp.solo && !fascia.empty()) {
+        const int a = p.altezzaTesto(interno - k(16), fascia, 13) + k(14);
+        p.tondo({ sx, y, sx + interno, y + a }, k(8), fasciaRossa ? RGB(200, 24, 24) : RGB(24, 41, 62));
+        p.testo({ sx + k(8), y + k(6), sx + interno - k(8), y + a }, fascia, 13, FW_SEMIBOLD, kBianco, DT_WORDBREAK | DT_CENTER);
+        y += a + k(10);
+    }
     switch (std::clamp(imp.scheda, 0, kSchede - 1)) {
     case 0:                                          // Source
         gruppo(L"Video source");
@@ -568,6 +575,7 @@ Cartello Pannello::disegna(int w, int h, int dpi) {
                   : std::to_wstring(telQuanti) + L" viewers connected", !ok ? kRosso : telQuanti ? kVerde : kGiallo);
         if (!telTempi.empty()) riga(telTempi, kSecondario, 11);
         gruppo(L"Options");
+        rigaCasella(kSolo, L"SISNET only (small window, no video)", imp.solo, L"Stops drawing the video here, so the PC only works for SISNET. The link, the alarm and recording (R) still work. Key: P.");
         rigaTendina(L"Picture", kQualita, L"Fast: smaller pictures, for a slow PC or if SISNET stutters. Balanced: full size. Sharp: full size, less compression, more work for SISNET.");
         rigaCasella(kSuono, L"Sound when video is lost", imp.suono, L"Beeps when the live video stops. The red banner always shows.");
         rigaCasella(kCondividi, L"Keep the video link on", telAcceso, L"The link works as soon as STX Link opens, for programs on this PC only.");

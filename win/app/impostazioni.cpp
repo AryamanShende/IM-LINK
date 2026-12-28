@@ -67,6 +67,7 @@ Impostazioni Impostazioni::carica() {
     if (i.scheda == 2 || i.scheda == 4 || i.scheda == 5) i.scheda = 1;
     i.condividi = num("condividi", 1) != 0;
     i.qualita = int(limita(num("qualita", 1), 0, 2));
+    i.solo = num("solo", 0) != 0;
     i.suono = num("suono", 1) != 0;
     i.osd = num("osd", 1) != 0;
     i.finestra = int(limita(num("finestra", 0), 0, 2));
@@ -82,7 +83,7 @@ void Impostazioni::salva() const {
     const std::wstring nome = cartella() + L"\\settings.ini";
     FILE *f = _wfopen((nome + L".tmp").c_str(), L"wb");
     if (!f) return;
-    fprintf(f, "versione=2\ncondividi=%d\nqualita=%d\nsuono=%d\n", condividi, qualita, suono);
+    fprintf(f, "versione=2\ncondividi=%d\nqualita=%d\nsuono=%d\nsolo=%d\n", condividi, qualita, suono, solo);
     fprintf(f, "registra=%d\nreplay=%d\nmostraUscita=%d\n", registra, replay, mostraUscita);
     fprintf(f, "obs=%d\nhdmiSchermo=%s\nhdmiUscita=%d\n", obs, utf8(hdmiSchermo).c_str(), hdmiUscita);
     fprintf(f, "pannello=%d\nsezione=%d\nosd=%d\n", pannello, scheda, osd);

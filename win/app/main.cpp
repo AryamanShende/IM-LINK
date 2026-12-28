@@ -1,6 +1,6 @@
 // STX Link (da IM-LINK Win di IMFPV) — finestra, pannello, stato del collegamento, schermo intero.
 // Tasti (come il Mac): F, F11 o doppio clic schermo intero; Tab (o D) pannello; O dati negli angoli; W OSD / Regia;
-// U video grezzo / uscita; R registra; S salva il replay, Shift+S la clip del riquadro giallo; M slow-mo; B segnalino;
+// P solo SISNET; U video grezzo / uscita; R registra; S salva il replay, Shift+S la clip del riquadro giallo; M slow-mo; B segnalino;
 // Esc esce dallo schermo intero.
 // Prove: "STX Link.exe" --goggles 127.0.0.1:9003 [--prova SECONDI FILE]  (scrive FILE e FILE.bmp)
 #include <windows.h>
@@ -92,6 +92,7 @@ std::atomic<double> g_nascondiFino{ 0 }; // ricollegamento chiesto: lo schermo r
 Ricevitore *g_rx = nullptr;
 std::atomic<double> g_ultimaImm{ 0 };    // quando è stata decodificata l'ultima immagine
 std::atomic<double> g_persoDal{ 0 };     // il video c'era e si è fermato: da quando (0 = tutto bene). Lo decide sorveglia()
+bool g_provaSolo = false;                // solo prove: --solo
 bool g_muto = false;                     // solo prove: --muto (allarme senza suono)
 
 /// A che punto è il collegamento, detto semplice, per la sezione SISNET.
@@ -113,9 +114,12 @@ Impostazioni g_imp;
 std::atomic<int> g_impVer{ 0 };
 std::mutex g_mPan;                       // immagine del pannello pronta per lo schermo
 Cartello g_cartPan;
+std::atomic<bool> g_solo{ false };       // solo SISNET: finestrella col pannello, il video non si disegna
+std::atomic<bool> g_serveQui{ true };    // il thread del disegno ha bisogno delle immagini (lo dice lui a ogni giro)
 /// Larghezza a destra del video: colonna di icone (sempre, come il Mac) + pannello se aperto. A schermo intero col
 /// pannello chiuso sparisce anche la colonna (come segnaFianco() del Mac).
 int larghezzaLato(int w, int dpi) {
+    if (g_solo) return w;
     if (g_intero && !g_barra) return 0;
     return std::max(0, std::min(w, (g_barra ? Pannello::larghezza(dpi) : 0) + Pannello::fianco(dpi)));
 }
@@ -427,6 +431,8 @@ void disegno(Ricevitore *rx) {
         if (s.cavo == Cavo::senzaIndirizzo && g_permesso.compare_exchange_strong(zero, 1))
             PostMessageW(g_finestra, kImpostaCavo, WPARAM(s.cavoIndice), 0);
 
+        const bool solo = g_solo;
+        g_serveQui = !solo || imp.obs || g_esterno.load() || g_regU.serve();
         bool nuova = false;
         double arrivo = 0;
         {
@@ -458,11 +464,9 @@ void disegno(Ricevitore *rx) {
         const Schermo::Cosa est = riv ? Schermo::kRivisto : imp.hdmiUscita ? Schermo::kUscita : Schermo::kGrezzo;
         const int w = g_w, h = g_h, dpi = g_dpi;
         if (w < 1 || h < 1) {                            // finestra ridotta a icona: il secondo schermo continua
-            if (nuova && esterno) {
-                if (imp.hdmiUscita || imp.obs || g_regU.serve()) {
-                    schermo.uscita().elabora(f, arrivo);
-                    if (imp.obs && !riv) spout.invia(schermo.uscita().tessitura());
-                }
+            if (nuova && ((esterno && imp.hdmiUscita) || imp.obs || g_regU.serve())) {   // anche registrazione, replay e OBS
+                schermo.uscita().elabora(f, arrivo);
+                if (imp.obs && !riv) spout.invia(schermo.uscita().tessitura());
             }
             if ((nuova || nuovaR) && esterno) schermo.disegnaEsterno(est);
             continue;
@@ -471,11 +475,11 @@ void disegno(Ricevitore *rx) {
         // l'uscita si calcola solo se serve: finestra in "Output", OBS, secondo schermo, registrazione o replay
         // Regia: Raw e Output affiancati (solo col video)
         const double persoDal = g_persoDal;
-        const bool regiaSu = vuoleRegia(imp) && stato == Stato::video && vw && persoDal == 0;
+        const bool regiaSu = !solo && vuoleRegia(imp) && stato == Stato::video && vw && persoDal == 0;
         g_regiaSu = regiaSu;
-        const bool serveUscita = nuova && (imp.mostraUscita || regiaSu || imp.obs || (esterno && imp.hdmiUscita) || g_regU.serve());
+        const bool serveUscita = nuova && ((imp.mostraUscita && !solo) || regiaSu || imp.obs || (esterno && imp.hdmiUscita) || g_regU.serve());
         if (!imp.obs) spout.ferma();
-        const bool uscitaPrima = (imp.mostraUscita || regiaSu) && !riv;   // a schermo: si calcola prima di disegnare
+        const bool uscitaPrima = ((imp.mostraUscita && !solo) || regiaSu) && !riv;   // a schermo: si calcola prima di disegnare
         if (serveUscita && uscitaPrima) {
             schermo.uscita().elabora(f, arrivo);
             if (imp.obs) spout.invia(schermo.uscita().tessitura());
@@ -495,7 +499,7 @@ void disegno(Ricevitore *rx) {
             posti = regia::disponi(area.right, h, dpi);
             strati.push_back({ Strato::grezzo, 0, posti.raw });
             strati.push_back({ riv ? Strato::rivisto : Strato::uscita, 0, posti.out });
-        } else if (video) {
+        } else if (video && area.right > 0) {
             strati.push_back({ riv ? Strato::rivisto : imp.mostraUscita ? Strato::uscita : Strato::grezzo, 0, area });
         } else if (area.right > 0 && area.bottom > 0) {
             Scritte q{ mostra, s.cavo, g_permesso, false, L"", L"", false, int(area.right), int(area.bottom), dpi,
@@ -692,6 +696,8 @@ regia::Striscia g_striscia;              // striscia del replay della Regia (sol
 bool g_strisciaPresa = false;            // si sta trascinando sulla striscia
 double g_ripartiFa = -1;                 // slow-mo da far ripartire da qui (clic sulla striscia durante uno slow-mo)
 bool g_daSalvare = false;
+void schermoIntero(HWND f);
+void applicaSolo();
 int g_recMostrato = -1;
 
 void aggiornaPannello() {
@@ -801,9 +807,49 @@ void applica() {
     }
     g_regU.replay(g_pan.imp.replay);
     g_tel.qualita(g_pan.imp.qualita);
+    applicaSolo();
     g_daSalvare = true;                  // si scrive sul disco con calma (orologio), non a ogni passo del cursore
     aggiornaPannello();
     aggiornaEsterno();
+}
+
+/// Entra o esce da "solo SISNET" secondo le impostazioni: finestrella col solo pannello, poi la finestra di prima.
+void applicaSolo() {
+    static WINDOWPLACEMENT posto = { sizeof(WINDOWPLACEMENT) };
+    static bool barra = true;
+    const bool si = g_pan.imp.solo;
+    if (si == g_solo) return;
+    if (si && g_intero) schermoIntero(g_finestra);
+    const LONG_PTR togli = WS_THICKFRAME | WS_MAXIMIZEBOX, stile = GetWindowLongPtrW(g_finestra, GWL_STYLE);
+    if (si) {
+        GetWindowPlacement(g_finestra, &posto);
+        if (IsWindowVisible(g_finestra) && IsZoomed(g_finestra)) ShowWindow(g_finestra, SW_RESTORE);
+        barra = g_barra;
+        g_barra = true;
+        g_solo = true;
+        g_pan.imp.scheda = Pannello::kSisnet;
+        SetWindowLongPtrW(g_finestra, GWL_STYLE, stile & ~togli);
+        const int dpi = g_dpi;
+        RECT r = { 0, 0, Pannello::larghezza(dpi) + Pannello::fianco(dpi), MulDiv(620, dpi, 96) }, ora;
+        AdjustWindowRectExForDpi(&r, DWORD(stile & ~togli), FALSE, 0, UINT(dpi));
+        GetWindowRect(g_finestra, &ora);
+        MONITORINFO m = { sizeof m };
+        GetMonitorInfoW(MonitorFromWindow(g_finestra, MONITOR_DEFAULTTONEAREST), &m);
+        const int w = r.right - r.left, h = std::min<int>(r.bottom - r.top, m.rcWork.bottom - m.rcWork.top);
+        // resta dov'era il pannello: l'angolo in alto a destra non si muove
+        const int x = std::clamp<int>(ora.right - w, m.rcWork.left, std::max<int>(m.rcWork.left, m.rcWork.right - w));
+        const int y = std::clamp<int>(ora.top, m.rcWork.top, std::max<int>(m.rcWork.top, m.rcWork.bottom - h));
+        SetWindowPos(g_finestra, nullptr, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    } else {
+        g_solo = false;
+        g_serveQui = true;
+        g_barra = barra;
+        g_pan.fascia.clear();
+        SetWindowLongPtrW(g_finestra, GWL_STYLE, stile | togli);
+        SetWindowPlacement(g_finestra, &posto);
+        SetWindowPos(g_finestra, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    }
+    SetEvent(g_sveglia);
 }
 
 void premiRec() {
@@ -889,6 +935,7 @@ void segnaMomento() {
 
 
 void schermoIntero(HWND f) {
+    if (g_solo) return;
     static WINDOWPLACEMENT posto = { sizeof(WINDOWPLACEMENT) };
     const LONG_PTR stile = GetWindowLongPtrW(f, GWL_STYLE);
     if (!g_intero) {
@@ -1055,6 +1102,7 @@ void mostraComandi() {                   // si nasconde dopo 3 s senza movimenti
 
 /// Tab (o D): apre o chiude il pannello a schede; la finestra resta della stessa misura, il video si restringe.
 void pannelloSiNo() {
+    if (g_solo) return;
     g_barra = !g_barra;
     g_pan.imp.pannello = g_barra;
     g_daSalvare = true;
@@ -1278,6 +1326,21 @@ LRESULT CALLBACK messaggi(HWND f, UINT m, WPARAM w, LPARAM l) {
             const std::wstring t = g_persoDal > 0 && s.stato != Stato::senzaRete ? L"Video lost: reconnecting by itself" : perche(s);
             if (v != g_pan.videoArriva || t != g_pan.motivo) { g_pan.videoArriva = v; g_pan.motivo = t; ridisegna = true; }
         }
+        if (g_solo) {                                // niente video su cui scrivere: i messaggi vanno in cima al pannello
+            const double p = g_persoDal;
+            std::wstring t = avvisoAttuale();
+            if (p > 0) {
+                const int d = int(adesso() - p);
+                wchar_t x[64];
+                swprintf(x, 64, L"VIDEO LOST  %d:%02d", d / 60, d % 60);
+                t = x;
+            } else if (t.empty() && sec >= 0) {
+                wchar_t x[64];
+                swprintf(x, 64, L"\u25CF REC  %02d:%02d", sec / 60, sec % 60);
+                t = x;
+            }
+            if (t != g_pan.fascia || (p > 0) != g_pan.fasciaRossa) { g_pan.fascia = t; g_pan.fasciaRossa = p > 0; ridisegna = true; }
+        }
         if (g_pan.copiato && adesso() > g_copiatoFino) { g_pan.copiato = false; ridisegna = true; }
         ridisegna |= aggiornaTelefoni();
         if (g_pan.rallentando != g_rallenty.attivo()) { g_pan.rallentando = g_rallenty.attivo(); ridisegna = true; }
@@ -1430,6 +1493,7 @@ LRESULT CALLBACK messaggi(HWND f, UINT m, WPARAM w, LPARAM l) {
         if (w == 'F' || w == VK_F11 || (w == VK_ESCAPE && g_intero)) schermoIntero(f);
         if (w == 'M') premiRallenty();
         if (w == VK_TAB || w == 'D') pannelloSiNo();              // D: vecchio tasto del pannello, resta
+        if (w == 'P') { g_pan.imp.solo = !g_pan.imp.solo; applica(); }
         if (w == 'O') { g_pan.imp.osd = !g_pan.imp.osd; applica(); }
         if (w == 'U') { g_pan.imp.mostraUscita = !g_pan.imp.mostraUscita; applica(); }
         if (w == 'R') premiRec();
@@ -1519,6 +1583,8 @@ int WINAPI wWinMain(HINSTANCE app, HINSTANCE, PWSTR, int mostra) {
                 const size_t d = v.find(L':');
                 ip.assign(v.begin(), d == std::wstring::npos ? v.end() : v.begin() + ptrdiff_t(d));
                 if (d != std::wstring::npos) porta = _wtoi(v.c_str() + d + 1);
+            } else if (x == L"--solo") {                // solo prove: si parte in "solo SISNET"
+                g_provaSolo = true;
             } else if (x == L"--muto") {
                 g_muto = true;
             } else if (x == L"--prova-qualita" && i + 1 < na) {   // solo prove: 0 Fast, 1 Balanced, 2 Sharp
@@ -1619,6 +1685,10 @@ int WINAPI wWinMain(HINSTANCE app, HINSTANCE, PWSTR, int mostra) {
         SetWindowPos(g_finestra, nullptr, std::clamp(wr.left, a.left, a.right - w), std::clamp(wr.top, a.top, a.bottom - h),
                      w, h, SWP_NOZORDER | SWP_NOACTIVATE);
     }
+    if (g_prova > 0) g_pan.imp.solo = false;
+    if (g_provaSolo) g_pan.imp.solo = true;
+    applicaSolo();                                       // com'era l'ultima volta
+    aggiornaPannello();
     ShowWindow(g_finestra, mostra);
 
     static Decoder decoder;
@@ -1633,6 +1703,7 @@ int WINAPI wWinMain(HINSTANCE app, HINSTANCE, PWSTR, int mostra) {
         g_ultimaImm = adesso();
         g_regO.immagine(f, arrivo);                      // solo se si registra l'originale
         g_tel.aggiungi(f);                               // solo se qualcuno guarda /video
+        if (!g_serveQui) return;                         // solo SISNET: nessuno qui guarda, la scheda video riposa
         {
             std::lock_guard<std::mutex> l(g_mImmagine);
             av_frame_unref(g_immagine);                  // se lo schermo è indietro si tiene solo l'ultima

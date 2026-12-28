@@ -14,7 +14,10 @@ STX Link.exe is all you need: it runs from any folder. The text files are licens
    Only this PC can use the link. If the picture stutters, set Picture to Fast
    in the SISNET tab.
 
-Keys: F full screen, Tab settings, O data, W OSD/Regia, U raw/output,
+For the least work on the PC, tick SISNET only (or press P): a small window with
+no video. The link, the alarm and recording keep working.
+
+Keys: F full screen, P SISNET only, Tab settings, O data, W OSD/Regia, U raw/output,
 R record, S save replay, Shift+S save clip, M slow-mo, B mark.
 Replay, slow-mo and OBS are off at first, to keep the PC free: turn replay on in
 the Record tab and OBS in the Output tab.

@@ -26,6 +26,7 @@ struct Impostazioni {
     bool hdmiUscita = true;          // true: uscita elaborata; false: video grezzo
     bool condividi = true;           // video su http://127.0.0.1:8080/video, già all'avvio
     int qualita = 1;                 // /video: 0 Fast, 1 Balanced, 2 Sharp
+    bool solo = false;               // solo SISNET: finestrella di stato, il video non si disegna
     bool suono = true;               // suono quando il video si interrompe
     // finestra (come il Mac dal 16 dic 2026): pannello a schede aperto o chiuso, scheda scelta, OSD sopra il video
     bool pannello = true;            // la prima volta si apre su SISNET, col collegamento da copiare

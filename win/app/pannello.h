@@ -23,6 +23,8 @@ public:
     std::wstring link() const { return L"http://127.0.0.1:" + std::to_wstring(telPorta) + L"/video"; }
     bool videoArriva = false, copiato = false;
     std::wstring motivo;                         // a che punto è il collegamento coi goggles, detto semplice
+    std::wstring fascia;                         // solo SISNET: messaggio in cima (non c'è il video su cui scriverlo)
+    bool fasciaRossa = false;
     static const wchar_t *const *nomiSchede();
     /// Suggerimento sotto il mouse (coordinate del pannello), nullptr se non c'è.
     const wchar_t *aiuto(int x, int y) const;
@@ -51,7 +53,7 @@ private:
     enum Id {
         kRec, kSalva, kRaw, kOut, kIntero, kRegistra, kReplay, kStab, kIntensita, kFish, kCampo, kZoom, kFormato,
         kInquadra, kLum, kCon, kSat, kAzzera, kLut, kLutForza, kLogo, kAngolo, kLogoImg, kLogoDim, kObs, kHdmi,
-        kHdmiSorgente, kSorgente, kQualita, kSuono,
+        kHdmiSorgente, kSorgente, kQualita, kSuono, kSolo,
         kRallenty, kLogoScegli, kFinestra, kCartella, kCondividi, kCentra, kCopia,
     };
     enum Tipo { pulsante, casella, tendina, cursore, testo };   // testo: solo per il suggerimento
