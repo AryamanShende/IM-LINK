@@ -367,10 +367,12 @@ void disegno(Ricevitore *rx) {
     // schermata d'attesa ferma: si ridisegna solo quando cambia qualcosa, niente apertura né animazioni
     Scritte fattoA;
     int modoA = -1;
+    std::vector<Strato> stratiPrima;                 // cosa c'è a schermo adesso
+    uint64_t caricatiPrima = 0;
     double cavoAl = adesso();                        // ultima volta che la scheda di rete dei goggles c'era
     DWORD attendi = 100;
     while (!g_fine) {
-        WaitForSingleObject(g_sveglia, attendi);
+        const bool chiamato = WaitForSingleObject(g_sveglia, attendi) == WAIT_OBJECT_0;
         attendi = 100;
         if (g_fine) break;
         if (g_impVer != ver) {
@@ -405,7 +407,7 @@ void disegno(Ricevitore *rx) {
         esito = filtro.passo(s.stato, fps > 0.5, prontoGrezzo, ora);
         stato = esito.stato;
         {
-            const int gc = gogglesSulCavo();
+            const int gc = gogglesSulCavo(s.stato != Stato::video);
             if (gc) cavoVisto = ora;
             const std::wstring m = nomeGoggles(gc);
             if (!m.empty()) { modello = m; modelloVisto = ora; }
@@ -629,6 +631,10 @@ void disegno(Ricevitore *rx) {
 
         const bool finita = g_prova > 0 && ora - via >= g_prova;
         const bool fotoFinestra = !finita && g_regF.tocca(ora);   // registrazione della finestra: 30 al secondo
+        // Nessuno ha chiamato e niente è cambiato: lo schermo resta com'è.
+        if (!chiamato && !nuova && !nuovaR && !finita && !fotoFinestra && schermo.caricati == caricatiPrima && strati == stratiPrima) continue;
+        caricatiPrima = schermo.caricati;
+        stratiPrima = strati;
         Cartello foto;
         hr = schermo.disegna(w, h, strati, finita || fotoFinestra ? &foto : nullptr);
         if (fotoFinestra && SUCCEEDED(hr)) g_regF.consegna(std::move(foto.px), foto.w, foto.h, ora);

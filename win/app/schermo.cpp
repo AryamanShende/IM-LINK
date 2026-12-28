@@ -180,6 +180,7 @@ void Schermo::disegnaYuv(const Yuv &y, const RECT &r) {
 
 void Schermo::caricaCartello(int k, const Cartello &c) {
     if (!dev_ || k < 0 || k >= kSlot || c.w <= 0 || c.h <= 0) return;
+    caricati++;
     if (cw_[k] != c.w || ch_[k] != c.h) {
         cw_[k] = ch_[k] = 0;
         if (!tessitura(c.w, c.h, DXGI_FORMAT_B8G8R8A8_UNORM, &tc_[k], &scv_[k])) return;

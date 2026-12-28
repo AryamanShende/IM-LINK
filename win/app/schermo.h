@@ -18,6 +18,7 @@ struct Strato {
     int slot;            // per i cartelli
     RECT r;              // dove, in pixel della finestra
     float alfa = 1;      // solo velina: 0 invisibile … 1 piena (barra comandi che sfuma)
+    bool operator==(const Strato &o) const { return tipo == o.tipo && slot == o.slot && EqualRect(&r, &o.r) && alfa == o.alfa; }
 };
 
 class Schermo {
@@ -31,6 +32,7 @@ public:
     /// L'immagine rivista in BGRA (per Spout mentre si rivedono gli ultimi secondi). nullptr se non c'è.
     ID3D11Texture2D *rivistoBGRA();
     void caricaCartello(int slot, const Cartello &c);
+    uint64_t caricati = 0;            // cresce a ogni cartello nuovo: se non cambia niente non si ridisegna
     HRESULT disegna(int w, int h, const std::vector<Strato> &strati, Cartello *copia = nullptr);
     bool haVideo() const { return dal_.pronta; }
     ID3D11Device *dispositivo() const { return dev_; }

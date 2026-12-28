@@ -25,7 +25,7 @@ struct Statistiche {
 
 /// Goggles DJI sul cavo USB, anche prima che rispondano: somma di kG3, kAltri (0 = nessuno). Controllo in sottofondo ogni 2 s.
 constexpr int kG3 = 1, kAltri = 4;
-int gogglesSulCavo();
+int gogglesSulCavo(bool cerca = true);   // cerca = false: solo l'ultima risposta (l'elenco USB di Windows costa)
 
 
 

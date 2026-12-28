@@ -22,7 +22,7 @@ public:
     /// Il collegamento al video da incollare in un altro programma di questo PC.
     std::wstring link() const { return L"http://127.0.0.1:" + std::to_wstring(telPorta) + L"/video"; }
     bool videoArriva = false, copiato = false;
-    std::wstring motivo;                         // a che punto è il collegamento coi goggles, detto semplice   // stato da mostrare nella sezione SISNET
+    std::wstring motivo;                         // a che punto è il collegamento coi goggles, detto semplice
     static const wchar_t *const *nomiSchede();
     /// Suggerimento sotto il mouse (coordinate del pannello), nullptr se non c'è.
     const wchar_t *aiuto(int x, int y) const;

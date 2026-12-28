@@ -208,8 +208,8 @@ std::atomic<double> g_cercaVisto{ -10 };
 
 }  // namespace
 
-int gogglesSulCavo() {
-    if (adesso() - g_cercaVisto > 1 && !g_cercaInCorso.exchange(true)) {
+int gogglesSulCavo(bool cerca) {
+    if (cerca && adesso() - g_cercaVisto > 1 && !g_cercaInCorso.exchange(true)) {
         g_cercaVisto = adesso();
         std::thread([] { g_goggles = cercaGoggles(); g_cercaInCorso = false; }).detach();
     }

@@ -122,6 +122,23 @@ void rispondi(SOCKET c, const char *stato, const char *tipo, const std::string &
     if (mandaTutto(c, h.data(), h.size())) mandaTutto(c, corpo.data(), corpo.size());
 }
 
+// I conti di una riga, compilati due volte: con le istruzioni AVX2 (quasi tutti i PC dal 2013) e senza. Si sceglie all'avvio.
+#define RIGHE(nome, attributo) \
+    attributo void nome##Colore(const uint8_t *__restrict u, const uint8_t *__restrict v, int n, int bU, int gU, int gV, int rV, \
+                                int *__restrict b, int *__restrict g, int *__restrict r) { \
+        for (int x = 0; x < n; x++) { \
+            const int U = u[x / 2] - 128, V = v[x / 2] - 128; \
+            b[x] = bU * U + 128; g[x] = -gU * U - gV * V + 128; r[x] = rV * V + 128; \
+        } \
+    } \
+    attributo void nome##Componi(const uint8_t *__restrict y, const int *__restrict c, int zero, int k, int n, uint8_t *__restrict o) { \
+        for (int x = 0; x < n; x++) o[x] = uint8_t(std::min(std::max(((y[x] - zero) * k + c[x]) >> 8, 0), 255)); \
+    }
+RIGHE(base, static)
+RIGHE(avx2, __attribute__((target("avx2"))) static)
+#undef RIGHE
+const bool kAvx2 = __builtin_cpu_supports("avx2");
+
 /// NV12 o YUV 4:2:0 planare (BT.709) → BGR 24 bit, ridotta a larghezza ≤ largo con interpolazione bilineare.
 /// Il colore si calcola a metà risoluzione: la JPEG lo dimezza comunque.
 class Riduttore {
@@ -145,13 +162,11 @@ public:
                     riga(f->data[1], f->linesize[1], cw_, p, cx_, w / 2, 1, u_.data());
                     riga(f->data[2], f->linesize[2], cw_, p, cx_, w / 2, 1, v_.data());
                 }
-                for (int x = 0; x < w / 2; x++) {        // la parte del colore, uguale per due punti e due righe
-                    const int U = u_[size_t(x)] - 128, V = v_[size_t(x)] - 128;
-                    const size_t c = size_t(x) * 2;
-                    b_[c] = b_[c + 1] = bU * U + 128; g_[c] = g_[c + 1] = -gU * U - gV * V + 128; r_[c] = r_[c + 1] = rV * V + 128;
-                }
+                // la parte del colore, uguale per due punti e due righe
+                (kAvx2 ? avx2Colore : baseColore)(u_.data(), v_.data(), w, bU, gU, gV, rV, b_.data(), g_.data(), r_.data());
             }
             // prima i tre colori separati (il compilatore usa le istruzioni vettoriali), poi si intrecciano
+            const auto componi = kAvx2 ? avx2Componi : baseComponi;
             componi(y_.data(), b_.data(), zero, kY, w, pb_.data());
             componi(y_.data(), g_.data(), zero, kY, w, pg_.data());
             componi(y_.data(), r_.data(), zero, kY, w, pr_.data());
@@ -161,9 +176,6 @@ public:
 
 private:
     struct Punto { int a, b, q; };                       // i due campioni vicini e il peso del secondo (0…128)
-    static void componi(const uint8_t *__restrict y, const int *__restrict c, int zero, int k, int n, uint8_t *__restrict o) {
-        for (int x = 0; x < n; x++) o[x] = uint8_t(std::clamp(((y[x] - zero) * k + c[x]) >> 8, 0, 255));
-    }
     static void intreccia(const uint8_t *__restrict b, const uint8_t *__restrict g, const uint8_t *__restrict r, int n, uint8_t *__restrict d) {
         for (int x = 0; x < n; x++) { d[3 * x] = b[x]; d[3 * x + 1] = g[x]; d[3 * x + 2] = r[x]; }
     }
