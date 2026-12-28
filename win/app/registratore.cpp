@@ -18,6 +18,10 @@ extern "C" {
 
 namespace {
 
+// Tempi degli arrivi degli ultimi 2 s, in comune fra i registratori (li scrive il thread di decodifica).
+std::mutex g_mArrivi;
+std::deque<double> g_arrivi;
+
 constexpr size_t kMaxCoda = 8;          // immagini in attesa del codificatore: oltre si scartano le più vecchie
 /// Cartella Video\STX Link, creata se manca. Il percorso in UTF-8 per FFmpeg.
 std::string cartella() {
@@ -153,6 +157,13 @@ void Registratore::parti() {
     });
 }
 
+void Registratore::arrivata(double t) {
+    std::lock_guard<std::mutex> l(g_mArrivi);
+    if (!g_arrivi.empty() && (t - g_arrivi.back() > 1 || t < g_arrivi.back())) g_arrivi.clear();
+    g_arrivi.push_back(t);
+    while (g_arrivi.size() > 2 && g_arrivi.back() - g_arrivi.front() > 2) g_arrivi.pop_front();
+}
+
 void Registratore::immagine(const AVFrame *f, double t) {
     if (!serve()) return;
     AVFrame *c = av_frame_clone(f);
@@ -228,8 +239,13 @@ void Registratore::lavora() {
         if (fine_) { if (v.f) av_frame_free(&v.f); break; }
 
         if (v.f) {
-            // velocità dei goggles: si misura prima di aprire il codificatore (bastano ~0,3 s);
+            // velocità dei goggles: di solito è già misurata (arrivata), se il video è appena partito si aspetta 1 s;
             // se cambia davvero (per 2 s di fila) si riapre, e la registrazione prosegue in un file nuovo
+            if (!enc) {
+                std::lock_guard<std::mutex> l(g_mArrivi);
+                arrivi = g_arrivi;
+                while (!arrivi.empty() && arrivi.back() >= v.t) arrivi.pop_back();   // solo quelli prima di questa
+            }
             if (!arrivi.empty() && (v.t - arrivi.back() > 1 || v.t < arrivi.back())) arrivi.clear();
             arrivi.push_back(v.t);
             while (arrivi.size() > 2 && arrivi.back() - arrivi.front() > 2) arrivi.pop_front();

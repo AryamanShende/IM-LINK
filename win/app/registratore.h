@@ -46,6 +46,8 @@ public:
     /// Registrazione chiusa e salvata (percorso UTF-8), dal thread del registratore.
     std::function<void(const std::string &)> salvato;
     void parti();
+    /// Ogni immagine decodificata, anche quando non si registra: così la velocità è già nota quando si preme R.
+    static void arrivata(double t);
     /// Un'immagine YUV420P o NV12. Si tiene un riferimento, non si copia. Ignorata se non serve.
     void immagine(const AVFrame *f, double t);
     void registra(bool si, bool parla = true);   // avvia o ferma; parla: dice "Recording saved" ecc.

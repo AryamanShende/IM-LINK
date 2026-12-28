@@ -1701,6 +1701,7 @@ int WINAPI wWinMain(HINSTANCE app, HINSTANCE, PWSTR, int mostra) {
         if (g_nascondiFino.load() > adesso()) return;    // ricollegamento: si resta sull'ultima immagine buona
         g_decodificate++;
         g_ultimaImm = adesso();
+        Registratore::arrivata(arrivo);
         g_regO.immagine(f, arrivo);                      // solo se si registra l'originale
         g_tel.aggiungi(f);                               // solo se qualcuno guarda /video
         if (!g_serveQui) return;                         // solo SISNET: nessuno qui guarda, la scheda video riposa
