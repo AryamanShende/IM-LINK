@@ -22,7 +22,7 @@ namespace {
 std::mutex g_mArrivi;
 std::deque<double> g_arrivi;
 
-constexpr size_t kMaxCoda = 8;          // immagini in attesa del codificatore: oltre si scartano le più vecchie
+constexpr size_t kMaxCoda = 30;         // immagini in attesa del codificatore (aprirlo può richiedere ~0,4 s): oltre si scartano le più vecchie
 /// Cartella Video\STX Link, creata se manca. Il percorso in UTF-8 per FFmpeg.
 std::string cartella() {
     PWSTR v = nullptr;
@@ -58,7 +58,8 @@ std::wstring largo(const std::string &u) {
 
 std::wstring soloNome(const std::string &p) { const std::wstring w = largo(p); return w.substr(w.rfind(L'\\') + 1); }
 
-/// File MP4. A frammenti (registrazione): se l'app si chiude male il file resta leggibile.
+/// File MP4. A frammenti (registrazione): se l'app si chiude male il file resta leggibile. Alla fine diventa un MP4 normale:
+/// coi frammenti il lettore di Windows non mostrava l'ultimo secondo.
 struct Mp4 {
     AVFormatContext *oc = nullptr;
     AVStream *st = nullptr;
@@ -72,7 +73,7 @@ struct Mp4 {
         if (!st || avcodec_parameters_from_context(st->codecpar, enc) < 0) return chiudi(), false;
         st->time_base = tb;
         AVDictionary *o = nullptr;
-        if (frammenti) av_dict_set(&o, "movflags", "frag_keyframe+empty_moov+default_base_moof", 0);
+        if (frammenti) av_dict_set(&o, "movflags", "hybrid_fragmented+frag_keyframe+empty_moov+default_base_moof", 0);
         const bool ok = avio_open(&oc->pb, nome.c_str(), AVIO_FLAG_WRITE) >= 0 && avformat_write_header(oc, &o) >= 0;
         av_dict_free(&o);
         if (!ok) chiudi();
