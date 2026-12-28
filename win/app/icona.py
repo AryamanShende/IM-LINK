@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Makes logo.png (waiting screen) and icona.ico from stravex.png (needs Pillow and numpy). Run only to change them:
 both files are in the repo. The wordmark's dark grey becomes white, because the app is black; the blue is untouched.
-The icon is the logo's X on white: the whole wordmark cannot be read at taskbar size."""
+The icon is the whole logo in its own colours, as wide as a white square allows."""
 import numpy as np
 from PIL import Image, ImageDraw
 
@@ -24,17 +24,17 @@ def ritaglia(maschera, chiaro):
 
 ritaglia(np.ones_like(alfa), 255).save('logo.png', optimize=True)
 
-ics = ritaglia(blu, 255)
+intero = ritaglia(np.ones_like(alfa), 0x30)               # the logo's own dark grey
 n = 1024
-fondo = Image.new('RGBA', (n, n))
-ImageDraw.Draw(fondo).rounded_rectangle((32, 32, n - 32, n - 32), 210, fill=(255, 255, 255, 255))
 lati = [16, 20, 24, 32, 40, 48, 64, 128, 256]
 
 
 def icona(lato):
-    k = (860 if lato <= 32 else 740) / max(ics.size)      # small sizes: a larger X
-    segno = ics.resize((round(ics.width * k), round(ics.height * k)), Image.LANCZOS)
-    im = fondo.copy()
+    im = Image.new('RGBA', (n, n))
+    bordo = 0 if lato <= 48 else 16
+    ImageDraw.Draw(im).rounded_rectangle((bordo, bordo, n - 1 - bordo, n - 1 - bordo), 120, fill=(255, 255, 255, 255))
+    k = (n * (0.96 if lato <= 48 else 0.88)) / intero.width
+    segno = intero.resize((round(intero.width * k), round(intero.height * k)), Image.LANCZOS)
     im.alpha_composite(segno, ((n - segno.width) // 2, (n - segno.height) // 2))
     return im.resize((lato, lato), Image.LANCZOS)
 
