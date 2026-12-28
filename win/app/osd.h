@@ -19,10 +19,11 @@ struct Dati {
     std::vector<Riga> as, ad, bs, bd;   // alto sinistra, alto destra, basso sinistra, basso destra
     COLORREF pallino = 0;               // colore del primo carattere di as[0] (il pallino dello stato)
     std::wstring avviso;                // messaggio del momento (giallo, in alto al centro)
+    std::wstring perso;                 // "VIDEO LOST": fascia rossa grande, finché il video non torna
     int w = 0, h = 0, dpi = 96;
     int bassoLibero = 0;                // px liberi in basso (sopra la barra comandi quando si vede)
     bool operator==(const Dati &o) const {
-        return as == o.as && ad == o.ad && bs == o.bs && bd == o.bd && pallino == o.pallino && avviso == o.avviso &&
+        return as == o.as && ad == o.ad && bs == o.bs && bd == o.bd && pallino == o.pallino && avviso == o.avviso && perso == o.perso &&
                w == o.w && h == o.h && dpi == o.dpi && bassoLibero == o.bassoLibero;
     }
 };

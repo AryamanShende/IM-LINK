@@ -1,13 +1,14 @@
 // STX Link (da IM-LINK Win di IMFPV) — finestra, pannello, stato del collegamento, schermo intero.
 // Tasti (come il Mac): F, F11 o doppio clic schermo intero; Tab (o D) pannello; O dati negli angoli; W OSD / Regia;
 // U video grezzo / uscita; R registra; S salva il replay, Shift+S la clip del riquadro giallo; M slow-mo; B segnalino;
-// L diretta; Esc esce dallo schermo intero.
+// Esc esce dallo schermo intero.
 // Prove: "STX Link.exe" --goggles 127.0.0.1:9003 [--prova SECONDI FILE]  (scrive FILE e FILE.bmp)
 #include <windows.h>
 #include <shellapi.h>
 #include <commctrl.h>
 #include <commdlg.h>
 #include <timeapi.h>
+#include <playsoundapi.h>
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -19,10 +20,8 @@
 #include <vector>
 #include "attesa.h"
 #include "avvisi.h"
-#include "chiavi.h"
 #include "colori.h"
 #include "decoder.h"
-#include "diretta.h"
 #include "impostazioni.h"
 #include "osd.h"
 #include "pannello.h"
@@ -46,8 +45,7 @@ namespace {
 constexpr wchar_t kTitolo[] = L"STX Link " IML_VERSIONE_W;
 constexpr COLORREF kAccento = kAccentoGdi, kGiallo = RGB(0xfe, 0xd4, 0x01), kVerde = RGB(0x32, 0xd7, 0x4b), kRosso = RGB(0xff, 0x45, 0x3a),
                    kArancio = RGB(0xff, 0x9f, 0x0a), kBianco = RGB(255, 255, 255);
-constexpr UINT kErrore = WM_APP + 1, kFineProva = WM_APP + 2, kImpostaCavo = WM_APP + 3, kEsternoLibero = WM_APP + 4,
-               kDirettaFallita = WM_APP + 5;
+constexpr UINT kErrore = WM_APP + 1, kFineProva = WM_APP + 2, kImpostaCavo = WM_APP + 3, kEsternoLibero = WM_APP + 4;
 constexpr UINT_PTR kOrologio = 1, kSuggerimento = 2, kStriscia = 3, kRiparti = 4, kManca = 5;
 
 // --- dati scambiati fra i thread
@@ -92,8 +90,21 @@ bool origRec() { return false; }         // registrazione dell'originale: solo n
 double origSec() { return 0; }
 std::atomic<double> g_nascondiFino{ 0 }; // ricollegamento chiesto: lo schermo resta sull'ultima immagine buona
 Ricevitore *g_rx = nullptr;
-Diretta g_diretta;                       // diretta RTMP (uscita + audio)
-ImpAudio audioDa(const Impostazioni &i) { return ImpAudio{ i.mic, i.micVol, i.musica, i.musicaVol }; }
+std::atomic<double> g_ultimaImm{ 0 };    // quando è stata decodificata l'ultima immagine
+std::atomic<double> g_persoDal{ 0 };     // il video c'era e si è fermato: da quando (0 = tutto bene). Lo decide sorveglia()
+bool g_muto = false;                     // solo prove: --muto (allarme senza suono)
+
+/// A che punto è il collegamento, detto semplice, per la sezione SISNET.
+std::wstring perche(const Statistiche &s) {
+    if (s.cavo == Cavo::senzaIndirizzo)
+        return g_permesso == 2 ? L"USB cable not set up: press C here and choose Yes" : L"Setting up the USB cable: choose Yes if Windows asks";
+    switch (s.stato) {
+    case Stato::video: return L"Goggles: video arriving";
+    case Stato::senzaRete: return L"Goggles not connected: check the USB-C cable or Wi-Fi";
+    case Stato::muto: return L"Goggles connected but no video: turn Share Liveview off and on";
+    default: return s.pronto ? L"Goggles ready: turn on the O4" : L"Looking for the goggles: close DJI Fly on the phone";
+    }
+}
 
 
 
@@ -127,7 +138,7 @@ double g_arrivo = 0;
 Telefoni g_tel;                          // /video (sezione Share): sempre il dal vivo, dal decodificatore
 
 double g_prova = 0;                      // solo prove: durata in secondi
-bool g_provaApertura = false;            // solo prove: apertura anche con --prova
+int g_provaQualita = -1;                 // solo prove: --prova-qualita
 bool g_hdmiProva = false;                // solo prove: lo schermo principale conta come "secondo schermo"
 std::wstring g_provaFile;
 
@@ -257,7 +268,7 @@ attesa::Testi testiAttesa(const Scritte &s) {
     x.luceTesto = s.luceTesto;
     x.modello = s.modello;
     x.avviso = s.avviso;
-    x.tasti = L"Tab settings  ·  F full screen  ·  U raw / output  ·  R record  ·  S save replay  ·  M slow-mo  ·  L live";
+    x.tasti = L"Tab settings  ·  F full screen  ·  U raw / output  ·  R record  ·  Ctrl+C copy link";
     return x;
 }
 
@@ -321,7 +332,6 @@ void prodotta(AVFrame *o, double t) {
         return;
     }
     g_regU.immagine(o, t);
-    g_diretta.aggiungi(o);
 }
 
 void disegno(Ricevitore *rx) {
@@ -354,10 +364,10 @@ void disegno(Ricevitore *rx) {
     int vw = 0, vh = 0, ver = -1;
     Impostazioni imp;
 
-    // apertura all'avvio (non nelle prove, salvo --prova-apertura, né con le animazioni di Windows spente)
-    BOOL animazioni = TRUE;
-    SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animazioni, 0);
-    double aperturaDa = (g_prova == 0 || g_provaApertura) && animazioni ? adesso() : -1, scenaDa = -1;
+    // schermata d'attesa ferma: si ridisegna solo quando cambia qualcosa, niente apertura né animazioni
+    Scritte fattoA;
+    int modoA = -1;
+    double cavoAl = adesso();                        // ultima volta che la scheda di rete dei goggles c'era
     DWORD attendi = 100;
     while (!g_fine) {
         WaitForSingleObject(g_sveglia, attendi);
@@ -407,6 +417,9 @@ void disegno(Ricevitore *rx) {
             }
             if (!g_provaModello.empty()) modello = g_provaModello;
         }
+        // Cavo a posto, o staccato da un po': il permesso si potrà richiedere (un'altra presa USB è una scheda nuova).
+        if (s.cavo != Cavo::nessuno) cavoAl = ora;
+        if (s.cavo == Cavo::pronto || ora - cavoAl > 10) { int due = 2; g_permesso.compare_exchange_strong(due, 0); }
         // Cavo senza indirizzo: Windows chiede il permesso una volta sola (se si rifiuta, tasto C).
         int zero = 0;
         if (s.cavo == Cavo::senzaIndirizzo && g_permesso.compare_exchange_strong(zero, 1))
@@ -439,13 +452,12 @@ void disegno(Ricevitore *rx) {
         if (nuovaR) {                                    // immagine rivista: al posto del dal vivo (nella Regia sull'Output)
             schermo.caricaRivisto(g_rivUltima);
             if (imp.obs) spout.invia(schermo.rivistoBGRA());
-            g_diretta.aggiungi(g_rivUltima);
         }
         const Schermo::Cosa est = riv ? Schermo::kRivisto : imp.hdmiUscita ? Schermo::kUscita : Schermo::kGrezzo;
         const int w = g_w, h = g_h, dpi = g_dpi;
         if (w < 1 || h < 1) {                            // finestra ridotta a icona: il secondo schermo continua
             if (nuova && esterno) {
-                if (imp.hdmiUscita || imp.obs || g_regU.serve() || g_diretta.attiva()) {
+                if (imp.hdmiUscita || imp.obs || g_regU.serve()) {
                     schermo.uscita().elabora(f, arrivo);
                     if (imp.obs && !riv) spout.invia(schermo.uscita().tessitura());
                 }
@@ -456,10 +468,10 @@ void disegno(Ricevitore *rx) {
 
         // l'uscita si calcola solo se serve: finestra in "Output", OBS, secondo schermo, registrazione o replay
         // Regia: Raw e Output affiancati (solo col video)
-        const bool regiaSu = vuoleRegia(imp) && stato == Stato::video && vw;
+        const double persoDal = g_persoDal;
+        const bool regiaSu = vuoleRegia(imp) && stato == Stato::video && vw && persoDal == 0;
         g_regiaSu = regiaSu;
-        const bool serveUscita = nuova && (imp.mostraUscita || regiaSu || imp.obs || (esterno && imp.hdmiUscita) || g_regU.serve() ||
-                                           g_diretta.attiva());
+        const bool serveUscita = nuova && (imp.mostraUscita || regiaSu || imp.obs || (esterno && imp.hdmiUscita) || g_regU.serve());
         if (!imp.obs) spout.ferma();
         const bool uscitaPrima = (imp.mostraUscita || regiaSu) && !riv;   // a schermo: si calcola prima di disegnare
         if (serveUscita && uscitaPrima) {
@@ -481,12 +493,8 @@ void disegno(Ricevitore *rx) {
             posti = regia::disponi(area.right, h, dpi);
             strati.push_back({ Strato::grezzo, 0, posti.raw });
             strati.push_back({ riv ? Strato::rivisto : Strato::uscita, 0, posti.out });
-            aperturaDa = -1;
-            scenaDa = -1;
         } else if (video) {
             strati.push_back({ riv ? Strato::rivisto : imp.mostraUscita ? Strato::uscita : Strato::grezzo, 0, area });
-            aperturaDa = -1;                                 // col video l'apertura si interrompe
-            scenaDa = -1;
         } else if (area.right > 0 && area.bottom > 0) {
             Scritte q{ mostra, s.cavo, g_permesso, false, L"", L"", false, int(area.right), int(area.bottom), dpi,
                        std::wstring(s.nota.begin(), s.nota.end()) };
@@ -496,18 +504,15 @@ void disegno(Ricevitore *rx) {
             q.luceTesto = luceTesto;
             q.modello = modello;
             q.g3Cavo = modello == L"Goggles 3";
-            // schermata animata (come il Mac): si ridisegna a ogni giro, solo mentre non c'è video
-            const double tAp = aperturaDa < 0 ? -1 : ora - aperturaDa;
-            if (tAp >= attesa::kApertura + 0.6) aperturaDa = -1;
-            const bool inApertura = tAp >= 0 && tAp < attesa::kApertura;
-            if (!inApertura && scenaDa < 0) scenaDa = ora;
             const attesa::Modo modo = 
                 // goggles sul cavo: si disegna il cavo anche prima che rispondano, non più il Wi-Fi a turno (come il Mac)
                 !modello.empty() && (stato == Stato::senzaRete || s.usb) ? attesa::cavo :
                 stato == Stato::senzaRete ? attesa::cerca : s.usb ? attesa::cavo : attesa::wifi;
-            schermo.caricaCartello(0, attesa::disegna(q.w, q.h, dpi, testiAttesa(q), modo, inApertura ? 0 : ora - scenaDa, tAp));
+            if (int(modo) != modoA || !(q == fattoA)) {      // 6,9 s: il momento in cui il disegno è completo, col cavo
+                schermo.caricaCartello(0, attesa::disegna(q.w, q.h, dpi, testiAttesa(q), modo, 6.9, -1));
+                fattoA = q; modoA = int(modo);
+            }
             strati.push_back({ Strato::cartello, 0, area });
-            attendi = inApertura ? 16 : 33;
         }
         if (area.right > 0) {                            // OSD negli angoli, come i goggles (O lo nasconde)
             osd::Dati q;
@@ -515,7 +520,6 @@ void disegno(Ricevitore *rx) {
             const Registratore::Stato ru = g_regU.stato(), ro = g_regO.stato(), rf = g_regF.reg.stato();
             const bool rec = ru.registra || ro.registra || rf.registra || origRec();
             const int secRec = int(std::max({ ru.secondi, ro.secondi, rf.secondi, origSec() }));
-            const Diretta::Stato ds = g_diretta.stato();
             const bool lento = g_rallenty.attivo();
             const COLORREF grigio = RGB(199, 199, 199);
             wchar_t t[160];
@@ -542,10 +546,6 @@ void disegno(Ricevitore *rx) {
                     swprintf(t, 96, L"\u25CF REC %02d:%02d", secRec / 60, secRec % 60);
                     q.ad.push_back({ t, kRosso });
                 }
-                if (ds.inOnda) {
-                    swprintf(t, 96, L"\u25CF LIVE %02d:%02d  %.1f Mb/s", ds.secondi / 60, ds.secondi % 60, ds.mbit);
-                    q.ad.push_back({ t, kArancio });
-                } else if (ds.attiva) q.ad.push_back({ L"LIVE \u2026", kArancio });
                 if (imp.replay && video) {
                     const double rp = g_regU.stato().replay;
                     swprintf(t, 96, L"REPLAY %.0fs%ls", rp, rp >= 29 ? L" READY" : L"");
@@ -562,20 +562,26 @@ void disegno(Ricevitore *rx) {
                     q.bd.push_back({ t, q.bd.empty() ? kBianco : grigio });
                 }
             }
-            if (video) q.avviso = avv;                   // senza video l'avviso sta nella schermata d'attesa
+            q.avviso = avv;
+            if (persoDal > 0) {
+                const int d = int(ora - persoDal);
+                swprintf(t, 160, L"VIDEO LOST  %d:%02d   %ls", d / 60, d % 60,
+                         s.stato == Stato::senzaRete ? L"Goggles not connected: check the cable" :
+                         s.stato == Stato::muto ? L"Goggles answer but send no video" : L"Reconnecting by itself");
+                q.perso = t;
+            }
             if (regiaSu) {                               // Regia (come aggiornaRegia del Mac)
                 regia::Dati r;
                 r.w = area.right; r.h = h; r.dpi = dpi;
                 r.rawAlto = q.as; r.pallino = q.pallino; r.rawBasso = q.bs;
                 r.avviso = avv;
-                if (lento) { r.tally = L"SLOW-MO"; r.tallyFondo = kAccento; r.tallyTesto = RGB(0, 0, 0); r.bordo = true; r.bordoOut = ds.inOnda ? kRosso : kAccento; }
-                else if (ds.inOnda) { r.tally = L"ON AIR"; r.tallyFondo = kRosso; r.tallyTesto = kBianco; r.bordo = true; r.bordoOut = kRosso; }
+                if (lento) { r.tally = L"SLOW-MO"; r.tallyFondo = kAccento; r.tallyTesto = RGB(0, 0, 0); r.bordo = true; r.bordoOut = kAccento; }
                 else if (rec) { r.tally = L"REC"; r.tallyFondo = kRosso; r.tallyTesto = kBianco; }
                 else { r.tally = L"PROGRAM"; r.tallyFondo = RGB(0, 0, 0); r.tallyAlfa = 153; r.tallyTesto = RGB(191, 191, 191); }
-                r.notaOut = ds.inOnda ? L"live" : L"goes to OBS, recording and live";
+                r.notaOut = L"goes to OBS and recording";
                 static const wchar_t *cosa[4] = { L"Output", L"Original", L"Both files", L"Whole window" };
                 const wchar_t *co = cosa[std::clamp(imp.registra, 0, 3)];
-                regia::Tasto &tr = r.tasti[0], &tp = r.tasti[1], &tl = r.tasti[2], &tv = r.tasti[3];
+                regia::Tasto &tr = r.tasti[0], &tp = r.tasti[1], &tl = r.tasti[2];
                 tr.nome = rec ? L"\u25A0 STOP" : L"\u25CF REC"; tr.tasto = L"R"; tr.luce = rec; tr.acceso = kRosso;
                 if (rec) swprintf(t, 160, L"\u25CF %02d:%02d \u00B7 %ls", secRec / 60, secRec % 60, co);
                 else swprintf(t, 160, L"stopped \u00B7 %ls", co);
@@ -588,12 +594,6 @@ void disegno(Ricevitore *rx) {
                 tl.nome = L"SLOW-MO"; tl.tasto = L"M"; tl.abilitato = imp.replay; tl.luce = lento; tl.acceso = kAccento;
                 swprintf(t, 160, L"last %.0f s \u00B7 %.0f\u00D7", imp.slowmoSec, Rallenty::fattore(fpsR, imp.slowmo4x));
                 tl.stato = lento ? L"\u25B6 playing \u00B7 M = back to live" : t;
-                tv.nome = ds.attiva ? L"\u25A0 END LIVE" : L"LIVE"; tv.tasto = L"L"; tv.luce = ds.attiva; tv.acceso = kArancio;
-                if (ds.inOnda) swprintf(t, 160, L"\u25CF ON AIR %02d:%02d \u00B7 %.1f Mb/s", ds.secondi / 60, ds.secondi % 60, ds.mbit);
-                else if (ds.attiva) swprintf(t, 160, L"connecting\u2026");
-                else swprintf(t, 160, L"%ls \u00B7 %g Mbit/s", kServizi[std::clamp(imp.servizio, 0, 3)].nome, imp.kbit / 1000.0);
-                tv.stato = t;
-                r.audio = ds.attiva ? int(std::clamp(g_diretta.audio.picco(), 0.f, 1.f) * 100) : 0;
                 swprintf(t, 160, L"\u25CF Goggles %ls    Delay %.0f ms    OBS %ls    Second screen %ls    Tab settings%ls",
                          s.usb ? L"USB-C" : L"Wi-Fi",
                          ritardo * 1e3, imp.obs && spout.attivo() ? L"on" : L"off",
@@ -608,7 +608,7 @@ void disegno(Ricevitore *rx) {
                 strati.push_back({ Strato::cartello, 5, posti.striscia });
             } else {
                 if (!(q == fattoO)) { schermo.caricaCartello(1, osd::disegna(q)); fattoO = q; }
-                if (!q.as.empty() || !q.avviso.empty()) strati.push_back({ Strato::velina, 1, area });
+                if (!q.as.empty() || !q.avviso.empty() || !q.perso.empty()) strati.push_back({ Strato::velina, 1, area });
             }
         }
         {                                                // barra comandi: la prepara la finestra
@@ -637,12 +637,13 @@ void disegno(Ricevitore *rx) {
         if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) {
             // scheda video sparita (sospensione, aggiornamento del driver): si riapre
             spout.chiudi();
-            hr = schermo.apri(g_finestra);
+            hr = schermo.apri(g_finestra);               // mentre il driver riparte può non riuscire: si insiste (15 s); /video intanto va
+            for (int i = 0; i < 30 && FAILED(hr) && !g_fine; i++) { Sleep(500); hr = schermo.apri(g_finestra); }
             if (FAILED(hr)) { PostMessageW(g_finestra, kErrore, WPARAM(hr), 0); break; }
             schermo.uscita().prodotta = prodotta;
             spout.apri(schermo.dispositivo());
             if (esterno && FAILED(schermo.apriEsterno(esterno))) schermo.chiudiEsterno();
-            fattoO = {}; fattoR = {}; ver = -1;
+            fattoO = {}; fattoR = {}; modoA = -1; ver = -1;
             {
                 std::lock_guard<std::mutex> l(g_mPan);
                 g_panNuovo = true; g_barraNuova = !g_cartBarra.px.empty(); g_strisciaNuova = !g_cartStriscia.px.empty();
@@ -793,8 +794,7 @@ void applica() {
         g_impVer++;
     }
     g_regU.replay(g_pan.imp.replay);
-    static ImpAudio audioPrima;
-    if (const ImpAudio a = audioDa(g_pan.imp); a != audioPrima) { audioPrima = a; if (g_diretta.attiva()) g_diretta.audioCambiato(a); }
+    g_tel.qualita(g_pan.imp.qualita);
     g_daSalvare = true;                  // si scrive sul disco con calma (orologio), non a ogni passo del cursore
     aggiornaPannello();
     aggiornaEsterno();
@@ -901,179 +901,11 @@ void schermoIntero(HWND f) {
     }
 }
 
-// --- diretta
-
-std::string g_provaDiretta;              // solo prove: --prova-diretta URL (server locale, chiave finta)
-
-std::string utf8(const std::wstring &w) {
-    const int n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), -1, nullptr, 0, nullptr, nullptr);
-    std::string u(size_t(std::max(n, 1)), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, w.c_str(), -1, u.data(), n, nullptr, nullptr);
-    u.resize(size_t(std::max(n - 1, 0)));
-    return u;
-}
-
-/// Finestrella per incollare la chiave (e, per "Custom", il server). La chiave non si mostra mai.
-struct FinChiave { HWND server = nullptr, chiave = nullptr; int esito = 0; std::wstring srv; std::string k; };
-
-LRESULT CALLBACK messaggiChiave(HWND f, UINT m, WPARAM w, LPARAM l) {
-    auto *d = reinterpret_cast<FinChiave *>(GetWindowLongPtrW(f, GWLP_USERDATA));
-    switch (m) {
-    case WM_COMMAND:
-        if (!d) break;
-        if (LOWORD(w) == IDOK || LOWORD(w) == 3) {
-            if (d->server) {
-                wchar_t t[1024] = L"";
-                GetWindowTextW(d->server, t, 1024);
-                d->srv = t;
-            }
-            const int n = GetWindowTextLengthW(d->chiave);
-            std::wstring k(size_t(n) + 1, L'\0');
-            GetWindowTextW(d->chiave, k.data(), n + 1);
-            k.resize(size_t(n));
-            while (!k.empty() && iswspace(k.back())) k.pop_back();           // spazi copiati per sbaglio
-            while (!k.empty() && iswspace(k.front())) k.erase(k.begin());
-            d->k = utf8(k);
-            SecureZeroMemory(k.data(), k.size() * sizeof(wchar_t));
-            SetWindowTextW(d->chiave, L"");
-            d->esito = LOWORD(w) == IDOK ? 1 : 2;                          // 2 = togli la chiave
-            DestroyWindow(f);
-        } else if (LOWORD(w) == IDCANCEL) DestroyWindow(f);
-        return 0;
-    case WM_CLOSE: DestroyWindow(f); return 0;
-    case WM_CTLCOLORSTATIC: SetBkMode(HDC(w), TRANSPARENT); return LRESULT(GetSysColorBrush(COLOR_WINDOW));
-    }
-    return DefWindowProcW(f, m, w, l);
-}
-
-/// true se salvata o tolta
-bool finestraChiave(HWND padre) {
-    const int s = g_pan.imp.servizio;
-    const bool mio = kServizi[s].server[0] == 0;
-    const std::wstring nome = kServizi[s].nome;
-    const bool ce = !chiavi::leggi(nome).empty();
-    const int dpi = g_dpi;
-    auto k = [dpi](int v) { return MulDiv(v, dpi, 96); };
-    HFONT font = CreateFontW(-k(13), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
-    const int W = k(460), H = k(mio ? 230 : 170);
-    RECT pr;
-    GetWindowRect(padre, &pr);
-    HWND f = CreateWindowExW(WS_EX_DLGMODALFRAME, L"STXLinkChiave", (L"Stream key — " + nome).c_str(),
-                             WS_POPUP | WS_CAPTION | WS_SYSMENU, (pr.left + pr.right - W) / 2, (pr.top + pr.bottom - H) / 2,
-                             W, H, padre, nullptr, GetModuleHandleW(nullptr), nullptr);
-    if (!f) { DeleteObject(font); return false; }
-    FinChiave d;
-    SetWindowLongPtrW(f, GWLP_USERDATA, LONG_PTR(&d));
-    RECT cr;
-    GetClientRect(f, &cr);
-    const int x = k(16), lw = cr.right - 2 * x;
-    int y = k(14);
-    auto testo = [&](const wchar_t *t, int a) {
-        HWND h = CreateWindowExW(0, L"STATIC", t, WS_CHILD | WS_VISIBLE, x, y, lw, a, f, nullptr, nullptr, nullptr);
-        SendMessageW(h, WM_SETFONT, WPARAM(font), TRUE);
-        y += a;
-    };
-    auto campo = [&](DWORD stile) {
-        HWND h = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL | stile,
-                                 x, y, lw, k(26), f, nullptr, nullptr, nullptr);
-        SendMessageW(h, WM_SETFONT, WPARAM(font), TRUE);
-        y += k(26) + k(10);
-        return h;
-    };
-    if (mio) {
-        testo(L"Server (rtmp:// or rtmps://):", k(20));
-        d.server = campo(0);
-        SetWindowTextW(d.server, g_pan.imp.serverMio.c_str());
-    }
-    testo(ce ? L"A key is saved. Paste a new one to replace it:" : L"Paste the stream key from your live page:", k(20));
-    d.chiave = campo(ES_PASSWORD);
-    SendMessageW(d.chiave, EM_SETCUEBANNER, TRUE, LPARAM(ce ? L"(saved key kept if left empty)" : L"stream key"));
-    testo(L"Kept in Windows Credential Manager only.", k(20));
-    y += k(8);
-    const int bw = k(96), bh = k(28);
-    auto bottone = [&](const wchar_t *t, int id, int bx, DWORD stile) {
-        HWND h = CreateWindowExW(0, L"BUTTON", t, WS_CHILD | WS_VISIBLE | WS_TABSTOP | stile, bx, y, bw, bh, f,
-                                 HMENU(INT_PTR(id)), nullptr, nullptr);
-        SendMessageW(h, WM_SETFONT, WPARAM(font), TRUE);
-    };
-    bottone(L"Save", IDOK, cr.right - x - 2 * bw - k(8), BS_DEFPUSHBUTTON);
-    bottone(L"Cancel", IDCANCEL, cr.right - x - bw, 0);
-    if (ce) bottone(L"Remove key", 3, x, 0);
-    EnableWindow(padre, FALSE);
-    ShowWindow(f, SW_SHOW);
-    SetFocus(mio && g_pan.imp.serverMio.empty() ? d.server : d.chiave);
-    MSG m;
-    while (IsWindow(f) && GetMessageW(&m, nullptr, 0, 0) > 0) {
-        if (!IsDialogMessageW(f, &m)) { TranslateMessage(&m); DispatchMessageW(&m); }
-    }
-    EnableWindow(padre, TRUE);
-    SetForegroundWindow(padre);
-    DeleteObject(font);
-    bool fatto = false;
-    if (d.esito == 1) {
-        if (mio) { g_pan.imp.serverMio = d.srv; g_daSalvare = true; fatto = true; }
-        if (!d.k.empty()) {
-            if (chiavi::scrivi(nome, d.k)) { avviso(L"Stream key saved for " + nome); fatto = true; }
-            else MessageBoxW(padre, L"The key could not be saved in Windows Credential Manager.", kTitolo, MB_OK | MB_ICONERROR);
-        }
-    } else if (d.esito == 2) {
-        chiavi::scrivi(nome, {});
-        avviso(L"Stream key removed for " + nome);
-        fatto = true;
-    }
-    SecureZeroMemory(d.k.data(), d.k.size());
-    return fatto;
-}
-
-void premiVai(HWND f) {
-    if (g_diretta.attiva()) {
-        if (MessageBoxW(f, L"End the live stream?", kTitolo, MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES) g_diretta.ferma();
-        return;
-    }
-    const Impostazioni &i = g_pan.imp;
-    const std::wstring nome = kServizi[i.servizio].nome;
-    std::string server = g_provaDiretta.empty() ? std::string(kServizi[i.servizio].server) : g_provaDiretta;
-    if (server.empty()) server = utf8(i.serverMio);
-    std::string chiave = g_provaDiretta.empty() ? chiavi::leggi(nome) : std::string();
-    if (g_provaDiretta.empty() && (server.empty() || chiave.empty())) {
-        if (!finestraChiave(f)) return;
-        server = kServizi[i.servizio].server[0] ? std::string(kServizi[i.servizio].server) : utf8(g_pan.imp.serverMio);
-        chiave = chiavi::leggi(nome);
-        if (server.empty() || chiave.empty()) return;
-    }
-    if (server.rfind("rtmp://", 0) != 0 && server.rfind("rtmps://", 0) != 0) {
-        MessageBoxW(f, L"The server must start with rtmp:// or rtmps://", kTitolo, MB_OK | MB_ICONWARNING);
-        return;
-    }
-    if (g_provaDiretta.empty()) {
-        wchar_t t[256];
-        swprintf(t, 256, L"Go live on %ls at %g Mbit/s?\n\nEverything shown in Output goes out, with microphone and music if set.",
-                 nome.c_str(), i.kbit / 1000.0);
-        if (MessageBoxW(f, t, kTitolo, MB_OKCANCEL | MB_ICONQUESTION) != IDOK) { SecureZeroMemory(chiave.data(), chiave.size()); return; }
-    }
-    int w, h;
-    dimensioni(i.formato, w, h);
-    g_diretta.avvia(server, chiave, i.kbit, w, h, audioDa(i));
-    SecureZeroMemory(chiave.data(), chiave.size());
-}
-
-/// Stato della diretta nel pannello; true se è cambiato.
-bool statoDiretta() {
-    const Diretta::Stato d = g_diretta.stato();
-    std::wstring t = d.testo;
-    if (d.inOnda) { wchar_t x[64]; swprintf(x, 64, L"● On air %d:%02d", d.secondi / 60, d.secondi % 60); t = x; }
-    const float liv = d.attiva ? g_diretta.audio.picco() : 0.f;
-    const bool cambiato = d.attiva != g_pan.inDiretta || d.inOnda != g_pan.inOnda || t != g_pan.statoDiretta ||
-                          std::fabs(liv - g_pan.livello) > 0.01f;
-    g_pan.inDiretta = d.attiva; g_pan.inOnda = d.inOnda; g_pan.statoDiretta = t; g_pan.livello = liv;
-    return cambiato;
-}
-
-/// Stato della condivisione ai telefoni nel pannello; true se è cambiato (l'indirizzo cambia se il PC cambia rete).
+/// Stato di /video nel pannello; true se è cambiato.
 bool aggiornaTelefoni() {
     const bool a = g_tel.acceso();
     const int n = g_tel.quanti();
-    const std::string i = g_tel.indirizzo(), e = g_tel.errore();
+    const std::string e = g_tel.errore();
     const int p = g_tel.porta();
     std::wstring tempi = g_pan.telTempi;
     static double ultimi = 0;
@@ -1085,7 +917,7 @@ bool aggiornaTelefoni() {
         swprintf(s, 120, L"%d\u00D7%d, %.0f fps, %.0f ms to prepare each image", t.w, t.h, t.fps, t.totale * 1e3);
         tempi = t.fps > 0 ? s : L"No video from the goggles";
     }
-    if (a == g_pan.telAcceso && n == g_pan.telQuanti && i == g_pan.telIndirizzo && e == g_pan.telErrore && p == g_pan.telPorta && tempi == g_pan.telTempi) return false;
+    if (a == g_pan.telAcceso && n == g_pan.telQuanti && e == g_pan.telErrore && p == g_pan.telPorta && tempi == g_pan.telTempi) return false;
     // chi guarda si aspetta la 8080: se non c'è, si vede anche col pannello chiuso
     const bool male = a && p != Telefoni::kPorta, era = g_pan.telAcceso && g_pan.telPorta != Telefoni::kPorta;
     if (male != era || (male && p != g_pan.telPorta)) {
@@ -1094,7 +926,7 @@ bool aggiornaTelefoni() {
         SetWindowTextW(g_finestra, t.c_str());
         if (male) avviso(L"Port 8080 is used by another program, so the link has changed: copy it again from the SISNET tab", 20);
     }
-    g_pan.telAcceso = a; g_pan.telQuanti = n; g_pan.telIndirizzo = i; g_pan.telErrore = e; g_pan.telPorta = p; g_pan.telTempi = tempi;
+    g_pan.telAcceso = a; g_pan.telQuanti = n; g_pan.telErrore = e; g_pan.telPorta = p; g_pan.telTempi = tempi;
     return true;
 }
 
@@ -1129,7 +961,7 @@ void copiaLink(HWND f) {
 /// Accende o spegne /video secondo le impostazioni.
 void applicaCondivisione() {
     g_tel.spegni();
-    if (g_pan.imp.condividi) g_tel.accendi(g_pan.imp.condividiRete);
+    if (g_pan.imp.condividi) g_tel.accendi();
     aggiornaTelefoni();
 }
 
@@ -1161,7 +993,7 @@ void impostaCavo(HWND f, unsigned long indice) {
 
 enum IdComando {
     cRec = 1, cReplay, cLento,
-    cLive, cVista, cRegia, cPannello
+    cVista, cRegia, cPannello
 };
 std::vector<osd::Voce> g_voci;           // solo thread della finestra
 osd::Barra g_barraFatta;
@@ -1175,17 +1007,18 @@ bool registraOra() {
 }
 
 void aggiornaComandi() {
-    const bool rec = registraOra(), dir = g_diretta.attiva(), rp = g_pan.imp.replay, lento = g_rallenty.attivo();
+    const bool rec = registraOra(), rp = g_pan.imp.replay, lento = g_rallenty.attivo();
     std::vector<osd::Voce> v;
     v.push_back({ cRec, rec ? L"\u25A0 Stop" : L"\u25CF Rec", L"R", L"Start/stop recording", rec ? kRosso : kBianco });
-    v.push_back({ cReplay, L"Replay", L"S", L"Save the last seconds (10, 20, 30 or 60: pick it on the Regia strip)", kBianco, rp });
-    v.push_back({ cLento, lento ? L"\u25A0 Live" : L"Slow-mo", L"M",
+    if (rp) v.push_back({ cReplay, L"Replay", L"S", L"Save the last seconds (10, 20, 30 or 60: pick it on the Regia strip)", kBianco, rp });
+    if (rp || lento) v.push_back({ cLento, lento ? L"\u25A0 Live" : L"Slow-mo", L"M",
                   L"Slow-motion replay of the last seconds (length: left edge of the blue box in Regia). Press again to go back to live.",
                   lento ? kAccento : kBianco, rp || lento });
-    v.push_back({ cLive, dir ? L"\u25A0 End live" : L"Live", L"L", L"Go live / end live (set it up in the Live tab)", dir ? kArancio : kBianco, true, true });
-    v.push_back({ cVista, g_pan.imp.mostraUscita ? L"Output" : L"Raw", L"U",
-                  L"What the window shows. Fly with Raw: it has the lowest delay. Output is what OBS, recording and replay get." });
-    if (g_pan.imp.finestra == 0)
+    // senza replay né OBS l'uscita è uguale al video grezzo, solo più in ritardo: i pulsanti non servono (U e W restano)
+    const bool uscita = rp || g_pan.imp.obs || g_pan.imp.mostraUscita || g_pan.imp.regia;
+    if (uscita) v.push_back({ cVista, g_pan.imp.mostraUscita ? L"Output" : L"Raw", L"U",
+                  L"What the window shows. Raw has the lowest delay. Output is what OBS, recording and replay get." });
+    if (uscita && g_pan.imp.finestra == 0)
         v.push_back({ cRegia, L"Regia", L"W", L"Switch to Regia: Raw and Output side by side, replay strip, big buttons" });
     v.push_back({ cPannello, L"\u2699", L"Tab", L"Settings", g_barra ? kAccento : kBianco, true, true });
     if (v == g_voci && g_barraDpi == g_dpi) return;
@@ -1242,7 +1075,6 @@ void suggerisci(HWND f, POINT p) {
     if (g_regiaSu && p.x < g_w - pw) {
         const regia::Posti q = postiRegia();
         if (PtInRect(&q.striscia, p)) { if (const wchar_t *a = g_striscia.aiuto(p.x - q.striscia.left, p.y - q.striscia.top)) t = a; }
-        else if (PtInRect(&q.audio, p)) t = regia::aiutoTasto(4);
         else if (const int i = tastoRegia(q, p); i >= 0) t = regia::aiutoTasto(i);
     } else if (barraVisibile() && PtInRect(&rb, p)) {
         for (const auto &z : g_barraFatta.zone)
@@ -1276,7 +1108,6 @@ void comando(HWND f, int id) {
     case cRec: premiRec(); break;
     case cReplay: premiReplay(); break;
     case cLento: premiRallenty(); break;
-    case cLive: premiVai(f); break;
     case cVista: g_pan.imp.mostraUscita = !g_pan.imp.mostraUscita; applica(); break;
     case cPannello: pannelloSiNo(); break;
     case cRegia: cambiaVista(); break;
@@ -1341,9 +1172,9 @@ void cambiaVista() {
     if (!i.regia) mostraComandi();
 }
 
-/// Tasto grande della Regia sotto il punto (0 REC … 3 LIVE), -1 se nessuno.
+/// Tasto grande della Regia sotto il punto (0 REC … 2 SLOW-MO), -1 se nessuno.
 int tastoRegia(const regia::Posti &q, POINT p) {
-    for (int i = 0; i < 4; i++) if (PtInRect(&q.tasti[i], p)) return i;
+    for (int i = 0; i < 3; i++) if (PtInRect(&q.tasti[i], p)) return i;
     return -1;
 }
 void premiTastoRegia(HWND f, int i) {
@@ -1351,10 +1182,62 @@ void premiTastoRegia(HWND f, int i) {
     case 0: premiRec(); break;
     case 1: if (g_pan.imp.replay) premiReplay(); break;
     case 2: if (g_pan.imp.replay || g_rallenty.attivo()) premiRallenty(); break;
-    case 3: premiVai(f); break;
     default: return;
     }
     aggiornaComandi();
+}
+
+/// Due bip, fatti qui: non dipende dai suoni scelti in Windows.
+void suonaAllarme() {
+    if (g_muto || g_prova > 0) { fprintf(stderr, "allarme: suono (muto)\n"); return; }
+    static const std::vector<uint8_t> wav = [] {
+        constexpr int fr = 22050, n = fr * 6 / 10;
+        std::vector<uint8_t> v(44 + size_t(n) * 2);
+        auto m4 = [&](size_t i, uint32_t x) { memcpy(&v[i], &x, 4); };
+        memcpy(&v[0], "RIFF", 4); m4(4, uint32_t(v.size() - 8)); memcpy(&v[8], "WAVEfmt ", 8); m4(16, 16);
+        m4(20, 1 | 1 << 16); m4(24, fr); m4(28, fr * 2); m4(32, 2 | 16 << 16); memcpy(&v[36], "data", 4); m4(40, uint32_t(n) * 2);
+        for (int i = 0; i < n; i++) {
+            const double t = double(i) / fr, q = std::fmod(t, 0.3);          // 0,2 s di suono e 0,1 di pausa, due volte
+            const double vol = q < 0.2 ? std::min({ q / 0.01, (0.2 - q) / 0.01, 1.0 }) : 0;
+            const int16_t x = int16_t(12000 * vol * std::sin(2 * 3.14159265 * 880 * t));
+            memcpy(&v[44 + size_t(i) * 2], &x, 2);
+        }
+        return v;
+    }();
+    PlaySoundW(reinterpret_cast<LPCWSTR>(wav.data()), nullptr, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
+}
+
+/// Il video c'era (da almeno 2 s) e da 1 s non arriva più niente: fascia rossa, tre volte il suono, icona che lampeggia.
+/// Dopo un minuto si torna alla schermata d'attesa normale.
+void sorveglia(HWND f) {
+    static double videoDal = 0, suonoAl = 0;
+    static int suoni = 0;
+    const double ora = adesso(), ultima = g_ultimaImm, eta = ora - ultima;
+    if (ultima <= 0) return;
+    if (eta < 0.5) {
+        if (videoDal == 0) videoDal = ora;
+        if (g_persoDal > 0) {
+            g_persoDal = 0;
+            avviso(L"Video is back");
+            SetEvent(g_sveglia);
+        }
+        return;
+    }
+    if (eta < 1) return;
+    if (videoDal > 0 && g_persoDal == 0 && ultima - videoDal >= 2) {
+        g_persoDal = ultima;
+        suoni = 0; suonoAl = 0;
+        fprintf(stderr, "allarme: video perso\n");
+        FLASHWINFO l = { sizeof l, f, FLASHW_TRAY | FLASHW_TIMERNOFG, 0, 0 };
+        FlashWindowEx(&l);
+        SetEvent(g_sveglia);
+    }
+    videoDal = 0;
+    if (g_persoDal > 0 && eta > 60) { g_persoDal = 0; SetEvent(g_sveglia); }
+    if (g_persoDal > 0 && suoni < 3 && ora - suonoAl >= 3) {
+        suoni++; suonoAl = ora;
+        if (g_pan.imp.suono) suonaAllarme();
+    }
 }
 
 LRESULT CALLBACK messaggi(HWND f, UINT m, WPARAM w, LPARAM l) {
@@ -1381,8 +1264,14 @@ LRESULT CALLBACK messaggi(HWND f, UINT m, WPARAM w, LPARAM l) {
         const int sec = rec ? int(std::max({ ru.secondi, ro.secondi, g_regF.reg.stato().secondi, origSec() })) : -1;
         static int giri = 0;
         if (++giri % 8 == 0 && g_portaCopiata != g_tel.porta()) g_tel.riprova();   // ogni 2 s, solo se la 8080 era occupata
-        bool ridisegna = statoDiretta();
-        if (const bool v = g_rx && g_rx->statistiche().stato == Stato::video; v != g_pan.videoArriva) { g_pan.videoArriva = v; ridisegna = true; }
+        bool ridisegna = false;
+        sorveglia(f);
+        if (g_rx) {
+            const Statistiche s = g_rx->statistiche();
+            const bool v = s.stato == Stato::video && g_persoDal == 0;
+            const std::wstring t = g_persoDal > 0 && s.stato != Stato::senzaRete ? L"Video lost: reconnecting by itself" : perche(s);
+            if (v != g_pan.videoArriva || t != g_pan.motivo) { g_pan.videoArriva = v; g_pan.motivo = t; ridisegna = true; }
+        }
         if (g_pan.copiato && adesso() > g_copiatoFino) { g_pan.copiato = false; ridisegna = true; }
         ridisegna |= aggiornaTelefoni();
         if (g_pan.rallentando != g_rallenty.attivo()) { g_pan.rallentando = g_rallenty.attivo(); ridisegna = true; }
@@ -1476,8 +1365,6 @@ LRESULT CALLBACK messaggi(HWND f, UINT m, WPARAM w, LPARAM l) {
                 ShellExecuteW(f, L"open", w.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
             }
         }
-        if (a & Pannello::vai) premiVai(f);
-        if (a & Pannello::chiave) finestraChiave(f);
         if (a & Pannello::rallenty) premiRallenty();
         return 0;
     }
@@ -1538,7 +1425,6 @@ LRESULT CALLBACK messaggi(HWND f, UINT m, WPARAM w, LPARAM l) {
         if (w == 'M') premiRallenty();
         if (w == VK_TAB || w == 'D') pannelloSiNo();              // D: vecchio tasto del pannello, resta
         if (w == 'O') { g_pan.imp.osd = !g_pan.imp.osd; applica(); }
-        if (w == 'L') premiVai(f);
         if (w == 'U') { g_pan.imp.mostraUscita = !g_pan.imp.mostraUscita; applica(); }
         if (w == 'R') premiRec();
         if (w == 'S') { if (GetKeyState(VK_SHIFT) < 0) salvaClip(); else premiReplay(); }
@@ -1579,22 +1465,8 @@ LRESULT CALLBACK messaggi(HWND f, UINT m, WPARAM w, LPARAM l) {
     case WM_EXITSIZEMOVE:                               // la finestra può essere passata su un altro schermo
         aggiornaEsterno();
         return 0;
-    case kDirettaFallita: {
-        std::unique_ptr<std::wstring> t(reinterpret_cast<std::wstring *>(l));
-        statoDiretta();
-        aggiornaPannello();
-        MessageBoxW(f, (L"The live stream could not start: " + *t + L".").c_str(), kTitolo, MB_OK | MB_ICONWARNING);
-        return 0;
-    }
-    case WM_DEVICECHANGE:                               // dispositivi collegati o staccati (microfoni…)
-        g_pan.microfoni = Audio::microfoni();
-        aggiornaPannello();
-        break;
     case kTelefoniCambiati:                             // un telefono è arrivato o se n'è andato
         if (aggiornaTelefoni()) aggiornaPannello();
-        return 0;
-    case WM_APP + 9:                                    // --prova-diretta: si parte subito
-        premiVai(f);
         return 0;
     case kFineProva:
         DestroyWindow(f);
@@ -1641,10 +1513,10 @@ int WINAPI wWinMain(HINSTANCE app, HINSTANCE, PWSTR, int mostra) {
                 const size_t d = v.find(L':');
                 ip.assign(v.begin(), d == std::wstring::npos ? v.end() : v.begin() + ptrdiff_t(d));
                 if (d != std::wstring::npos) porta = _wtoi(v.c_str() + d + 1);
-            } else if (x == L"--prova-diretta" && i + 1 < na) {
-                g_provaDiretta = utf8(a[++i]);
-            } else if (x == L"--prova-mic") {
-                g_diretta.audio.provaMic = true;
+            } else if (x == L"--muto") {
+                g_muto = true;
+            } else if (x == L"--prova-qualita" && i + 1 < na) {   // solo prove: 0 Fast, 1 Balanced, 2 Sharp
+                g_provaQualita = std::clamp(_wtoi(a[++i]), 0, 2);
             } else if (x == L"--prova-scorri" && i + 1 < na) {   // solo prove: pannello già scorso
                 g_pan.provaScorri = _wtoi(a[++i]);
             } else if (x == L"--pannello") {            // solo prove: pannello aperto, su una sezione (0-6)
@@ -1660,8 +1532,6 @@ int WINAPI wWinMain(HINSTANCE app, HINSTANCE, PWSTR, int mostra) {
                 g_provaFormati = true;
             } else if (x == L"--regia") {               // solo prove: si parte nella vista Regia
                 g_provaRegia = true;
-            } else if (x == L"--prova-apertura") {
-                g_provaApertura = true;
             } else if (x == L"--hdmi-prova") {
                 g_hdmiProva = true;
             } else if (x == L"--prova" && i + 2 < na) {
@@ -1686,6 +1556,8 @@ int WINAPI wWinMain(HINSTANCE app, HINSTANCE, PWSTR, int mostra) {
     else if (g_provaRegia) { g_pan.imp.regia = true; if (g_pan.imp.finestra == 1) g_pan.imp.finestra = 0; }
     g_striscia.vista = g_pan.imp.replaySec;
     g_striscia.lungo = g_striscia.scelto = g_pan.imp.slowmoSec;
+    if (g_provaQualita >= 0) g_pan.imp.qualita = g_provaQualita;
+    g_tel.qualita(g_pan.imp.qualita);
     g_imp = g_pan.imp;
     g_regU.replay(g_pan.imp.replay);
     g_sveglia = CreateEventW(nullptr, FALSE, FALSE, nullptr);
@@ -1700,13 +1572,6 @@ int WINAPI wWinMain(HINSTANCE app, HINSTANCE, PWSTR, int mostra) {
     c.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     c.lpszClassName = L"STXLink";
     if (!RegisterClassExW(&c)) return 1;
-    WNDCLASSEXW ck = { sizeof ck };
-    ck.lpfnWndProc = messaggiChiave;
-    ck.hInstance = app;
-    ck.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    ck.hbrBackground = GetSysColorBrush(COLOR_WINDOW);
-    ck.lpszClassName = L"STXLinkChiave";
-    RegisterClassExW(&ck);
     WNDCLASSEXW ce = { sizeof ce };
     ce.lpfnWndProc = messaggiEsterno;
     ce.hInstance = app;
@@ -1724,7 +1589,7 @@ int WINAPI wWinMain(HINSTANCE app, HINSTANCE, PWSTR, int mostra) {
     if (!g_finestra) return 1;
     g_dpi = int(GetDpiForWindow(g_finestra));
     g_tel.cambiato = [] { PostMessageW(g_finestra, kTelefoniCambiati, 0, 0); };
-    if (g_prova > 0) { g_pan.imp.condividi = g_provaCondividi; g_pan.imp.condividiRete = false; g_tel.misura = true; }
+    if (g_prova > 0) { g_pan.imp.condividi = g_provaCondividi; g_tel.misura = true; }
     applicaCondivisione();
     if (g_provaFormati) SetTimer(g_finestra, kProvaFormati, 700, nullptr);
     {   // suggerimenti col mouse fermo (al posto delle righe grigie di spiegazione, come il Mac)
@@ -1759,6 +1624,7 @@ int WINAPI wWinMain(HINSTANCE app, HINSTANCE, PWSTR, int mostra) {
     decoder.immagine = [](const AVFrame *f) {
         if (g_nascondiFino.load() > adesso()) return;    // ricollegamento: si resta sull'ultima immagine buona
         g_decodificate++;
+        g_ultimaImm = adesso();
         g_regO.immagine(f, arrivo);                      // solo se si registra l'originale
         g_tel.aggiungi(f);                               // solo se qualcuno guarda /video
         {
@@ -1785,11 +1651,6 @@ int WINAPI wWinMain(HINSTANCE app, HINSTANCE, PWSTR, int mostra) {
     g_regU.parti();
     g_regO.parti();
     g_regF.parti();
-    avformat_network_init();
-    g_pan.microfoni = Audio::microfoni();
-    g_diretta.avviso = [](const std::wstring &t) { avviso(t); };
-    g_diretta.fallita = [](const std::wstring &t) { PostMessageW(g_finestra, kDirettaFallita, 0, LPARAM(new std::wstring(t))); };
-    if (!g_provaDiretta.empty()) PostMessageW(g_finestra, WM_APP + 9, 0, 0);
     SetTimer(g_finestra, kOrologio, 250, nullptr);
     SetTimer(g_finestra, kStriscia, 100, nullptr);
     rx.parti();
@@ -1808,7 +1669,6 @@ int WINAPI wWinMain(HINSTANCE app, HINSTANCE, PWSTR, int mostra) {
     g_regU.chiudi();                                     // la registrazione in corso si chiude bene
     g_regO.chiudi();
     g_regF.chiudi();
-    g_diretta.chiudi();                                  // chiude bene il collegamento
     if (g_daSalvare && g_prova == 0) g_pan.imp.salva();
     ExitProcess(0);                                      // chiude anche ricezione e decodifica
 }

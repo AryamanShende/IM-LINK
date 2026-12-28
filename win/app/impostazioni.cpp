@@ -54,28 +54,23 @@ Impostazioni Impostazioni::carica() {
     // Image e Color non ci sono in questa versione: stabilizzazione, lente, zoom, colore, LUT e logo restano ai valori
     // neutri di Impostazioni, qualunque cosa ci sia nel file.
     i.registra = int(limita(num("registra", 0), 0, 3));
-    i.replay = num("replay", 1) != 0;
-    i.mostraUscita = num("mostraUscita", 0) != 0;
-    i.obs = num("obs", 1) != 0;
+    // i file della prima versione avevano replay e OBS accesi senza che nessuno li avesse scelti: si riparte da spenti
+    const bool nuovo = num("versione", 1) >= 2;
+    i.replay = nuovo && num("replay", 0) != 0;
+    i.mostraUscita = nuovo && num("mostraUscita", 0) != 0;
+    i.obs = nuovo && num("obs", 0) != 0;
     i.hdmiSchermo = txt("hdmiSchermo");
     i.hdmiUscita = num("hdmiUscita", 1) != 0;
-    i.servizio = int(limita(num("servizio", 0), 0, 3));
-    i.kbit = int(num("kbit", 6000));
-    if (i.kbit != 3000 && i.kbit != 4500 && i.kbit != 6000 && i.kbit != 9000) i.kbit = 6000;
-    i.serverMio = txt("serverMio");
-    i.mic = txt("mic");
-    i.micVol = limita(num("micVol", 1), 0, 2);
-    i.musica = txt("musica");
-    i.musicaVol = limita(num("musicaVol", 0.3), 0, 1);
     i.pannello = num("pannello", 1) != 0;
-    // sezioni: 0 Source, 1 SISNET, 3 Record, 4 Live, 5 Phones, 6 Output (2 Color tolta)
+    // sezioni: 0 Source, 1 SISNET, 3 Record, 6 Output (2 Color, 4 Live e 5 Phones tolte)
     i.scheda = int(limita(num("sezione", 1), 0, 6));
-    if (i.scheda == 2) i.scheda = 1;
+    if (i.scheda == 2 || i.scheda == 4 || i.scheda == 5) i.scheda = 1;
     i.condividi = num("condividi", 1) != 0;
-    i.condividiRete = num("condividiRete", 0) != 0;
+    i.qualita = int(limita(num("qualita", 1), 0, 2));
+    i.suono = num("suono", 1) != 0;
     i.osd = num("osd", 1) != 0;
     i.finestra = int(limita(num("finestra", 0), 0, 2));
-    i.regia = num("regia", 0) != 0;
+    i.regia = nuovo && num("regia", 0) != 0;
     i.replaySec = int(num("replaySec", 60));
     if (i.replaySec != 10 && i.replaySec != 20 && i.replaySec != 30) i.replaySec = 60;
     i.slowmoSec = std::round(limita(num("slowmoSec", 10), 2, 30));
@@ -87,11 +82,9 @@ void Impostazioni::salva() const {
     const std::wstring nome = cartella() + L"\\settings.ini";
     FILE *f = _wfopen((nome + L".tmp").c_str(), L"wb");
     if (!f) return;
-    fprintf(f, "condividi=%d\ncondividiRete=%d\n", condividi, condividiRete);
+    fprintf(f, "versione=2\ncondividi=%d\nqualita=%d\nsuono=%d\n", condividi, qualita, suono);
     fprintf(f, "registra=%d\nreplay=%d\nmostraUscita=%d\n", registra, replay, mostraUscita);
     fprintf(f, "obs=%d\nhdmiSchermo=%s\nhdmiUscita=%d\n", obs, utf8(hdmiSchermo).c_str(), hdmiUscita);
-    fprintf(f, "servizio=%d\nkbit=%d\nserverMio=%s\nmic=%s\nmicVol=%.2f\nmusica=%s\nmusicaVol=%.2f\n", servizio, kbit,
-            utf8(serverMio).c_str(), utf8(mic).c_str(), micVol, utf8(musica).c_str(), musicaVol);
     fprintf(f, "pannello=%d\nsezione=%d\nosd=%d\n", pannello, scheda, osd);
     fprintf(f, "finestra=%d\nregia=%d\nreplaySec=%d\nslowmoSec=%g\nslowmo4x=%d\n", finestra, regia, replaySec, slowmoSec, slowmo4x);
     fclose(f);

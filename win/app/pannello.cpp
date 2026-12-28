@@ -1,7 +1,5 @@
 #include "pannello.h"
-#include "qr.h"
 #include "colori.h"
-#include "diretta.h"
 
 #include <commdlg.h>
 #include <shellapi.h>
@@ -61,10 +59,6 @@ bool Pannello::attivo(Id id) const {
     case kLutForza: return !imp.lut.empty();
     case kAngolo: case kLogoDim: return imp.logo;
     case kHdmiSorgente: return !imp.hdmiSchermo.empty();
-    case kServizio: case kQualita: case kChiave: case kFormato: return !inDiretta;   // non si cambiano in onda
-    case kMicVol: return !imp.mic.empty();
-    case kMusicaVol: return !imp.musica.empty();
-    case kCondividiRete: return imp.condividi;
     default: return true;
     }
 }
@@ -81,8 +75,6 @@ double Pannello::valore(Id id, double &mn, double &mx) const {
     case kSat: mx = 2; return imp.saturazione;
     case kLutForza: return imp.lutForza;
     case kLogoDim: mn = 0.5; mx = 2; return imp.logoDim;
-    case kMicVol: mx = 2; return imp.micVol;
-    case kMusicaVol: return imp.musicaVol;
     default: return 0;
     }
 }
@@ -99,8 +91,6 @@ void Pannello::metti(Id id, double v) {
     case kSat: imp.saturazione = c; break;
     case kLutForza: imp.lutForza = v; break;
     case kLogoDim: imp.logoDim = c; break;
-    case kMicVol: imp.micVol = c; break;
-    case kMusicaVol: imp.musicaVol = c; break;
     default: break;
     }
 }
@@ -121,25 +111,7 @@ std::vector<std::wstring> Pannello::voci(Id id) const {
     case kFinestra: return { L"OSD and Regia (W switches)", L"OSD only", L"Regia only" };
     // come il Mac (21 dic 2026): modello dei goggles · sorgente. La scelta si salva coi flag, non col nome.
     case kSorgente: return { L"G3 \u00B7 DJI liveview" };   // Lite (Ivan, 26 dic 2026): solo Goggles 3 di serie
-    case kServizio: return { kServizi[0].nome, kServizi[1].nome, kServizi[2].nome, kServizi[3].nome };
-    case kQualita: {
-        std::vector<std::wstring> v;
-        for (int q : kQualitaKbit) { wchar_t t[32]; swprintf(t, 32, L"%g Mbit/s", q / 1000.0); v.push_back(t); }
-        return v;
-    }
-    case kMic: {
-        std::vector<std::wstring> v = { L"Off" };
-        bool trovato = false;
-        for (const auto &m : microfoni) { v.push_back(m.second); trovato |= m.first == imp.mic; }
-        if (!imp.mic.empty() && !trovato) v.push_back(L"Not connected");
-        return v;
-    }
-    case kMusica: {
-        std::vector<std::wstring> v = { L"Off" };
-        if (!imp.musica.empty()) v.push_back(nomeDi(imp.musica));
-        v.push_back(L"Choose audio file…");
-        return v;
-    }
+    case kQualita: return { L"Fast (small picture)", L"Balanced", L"Sharp (best picture)" };
     case kHdmi: {
         std::vector<std::wstring> v = { L"Off" };
         if (schermi.empty()) v.push_back(L"No external screen");
@@ -169,14 +141,7 @@ int Pannello::scelta(Id id) const {
     case kHdmiSorgente: return imp.hdmiUscita ? 0 : 1;
     case kFinestra: return std::clamp(imp.finestra, 0, 2);
     case kSorgente: return 0;
-    case kServizio: return imp.servizio;
-    case kQualita: for (int i = 0; i < 4; i++) if (kQualitaKbit[i] == imp.kbit) return i; return 2;
-    case kMic: {
-        if (imp.mic.empty()) return 0;
-        for (size_t i = 0; i < microfoni.size(); i++) if (microfoni[i].first == imp.mic) return int(i) + 1;
-        return int(microfoni.size()) + 1;                          // "Not connected"
-    }
-    case kMusica: return imp.musica.empty() ? 0 : 1;
+    case kQualita: return imp.qualita;
     case kHdmi: {
         if (imp.hdmiSchermo.empty()) return 0;
         const auto i = std::find(schermi.begin(), schermi.end(), imp.hdmiSchermo);
@@ -218,20 +183,7 @@ int Pannello::scegli(HWND f, Id id, int k) {
     case kSorgente:
         (void)k;                                     // una sola sorgente
         break;
-    case kServizio: imp.servizio = std::clamp(k, 0, 3); break;
-    case kQualita: imp.kbit = kQualitaKbit[std::clamp(k, 0, 3)]; break;
-    case kMic:
-        if (k == 0) imp.mic.clear();
-        else if (k - 1 < int(microfoni.size())) imp.mic = microfoni[size_t(k - 1)].first;
-        else return nulla;
-        break;
-    case kMusica:
-        if (k == n - 1) {
-            const std::wstring s = scegliFile(f, 2);
-            if (s.empty()) return nulla;
-            imp.musica = s;
-        } else if (k == 0) imp.musica.clear();
-        break;
+    case kQualita: imp.qualita = std::clamp(k, 0, 2); break;
     case kHdmi: {
         if (k == 0) imp.hdmiSchermo.clear();
         else if (!schermi.empty() && k - 1 < int(schermi.size())) imp.hdmiSchermo = schermi[size_t(k - 1)];
@@ -273,7 +225,7 @@ void Pannello::cursoreA(const Zona &z, int x) {
 }
 
 const wchar_t *const *Pannello::nomiSchede() {
-    static const wchar_t *const n[kSchede] = { L"Source", L"SISNET", L"", L"Record", L"Live", L"Phones", L"Output" };
+    static const wchar_t *const n[kSchede] = { L"Source", L"SISNET", L"", L"Record", L"", L"", L"Output" };
     return n;
 }
 
@@ -282,7 +234,7 @@ namespace {
 const wchar_t *const kIcone[Pannello::kSchede] = { L"\uE88E", L"\uE71B", L"\uE9E9", L"\uE7C8", L"\uEC05", L"\uED14", L"\uE7F4" };
 const wchar_t *const kAiutiSezioni[Pannello::kSchede] = {
     L"Where the video comes from", L"Get the video link and connect SISNET", L"",
-    L"What gets recorded, replay and recordings folder", L"Live streaming, microphone and music", L"Share the video to phones with a QR code", L"Window layout, OBS and second screen",
+    L"What gets recorded, replay and recordings folder", L"", L"", L"Window layout, OBS and second screen",
 };
 }  // namespace
 
@@ -351,7 +303,7 @@ int Pannello::mouse(HWND f, UINT msg, int x, int y, int ruota) {
             if (z.id == kReplay) imp.replay = !imp.replay;
             if (z.id == kObs) imp.obs = !imp.obs;
             if (z.id == kCondividi) { imp.condividi = !imp.condividi; return telefoni; }
-            if (z.id == kCondividiRete) { imp.condividiRete = !imp.condividiRete; return telefoni; }
+            if (z.id == kSuono) imp.suono = !imp.suono;
             return cambiate;
         case tendina: {
             const std::vector<std::wstring> v = voci(z.id);
@@ -373,8 +325,6 @@ int Pannello::mouse(HWND f, UINT msg, int x, int y, int ruota) {
             switch (z.id) {
             case kCopia: return copia;
             case kRec: return rec;
-            case kVai: return vai;
-            case kChiave: return chiave;
             case kSalva: return replay;
             case kRallenty: return rallenty;
             case kLogoScegli: return Azione(scegli(f, kLogoImg, int(voci(kLogoImg).size()) - 1) | ridisegna);
@@ -423,9 +373,9 @@ Cartello Pannello::disegna(int w, int h, int dpi) {
         HBRUSH b3 = CreateSolidBrush(RGB(44, 44, 44));
         FillRect(dc, &bordoF, b3);
         DeleteObject(b3);
-        schede_[2] = {};                             // Color: tolta
+        schede_[2] = schede_[4] = schede_[5] = {};   // Color, Live e Phones: tolte
         int posto = 0;
-        for (const int i : { int(kSisnet), 0, 3, 4, int(kTelefoni), 6 }) {   // SISNET per prima
+        for (const int i : { int(kSisnet), 0, 3, 6 }) {   // SISNET per prima
             const int vx = w + (wf - k(54)) / 2, vy = k(10) + posto++ * (k(46) + k(4));
             const RECT v = { vx, vy, vx + k(54), vy + k(46) };
             schede_[i] = v;
@@ -443,10 +393,10 @@ Cartello Pannello::disegna(int w, int h, int dpi) {
             SelectObject(dc, vf);
             DeleteObject(fi);
             p.testo({ v.left - k(4), v.bottom - k(18), v.right + k(4), v.bottom - k(3) }, nomiSchede()[i], 10, FW_MEDIUM, c, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
-            // pallino: la funzione è accesa anche a sezione chiusa (registrazione rossa, diretta arancione, telefoni verde)
-            const bool luce = (i == 3 && registrando) || (i == 4 && inDiretta) || (i == kTelefoni && telAcceso && imp.condividiRete) || (i == kSisnet && telQuanti > 0);
+            // pallino: la funzione è accesa anche a sezione chiusa (registrazione rossa, SISNET verde)
+            const bool luce = (i == 3 && registrando) || (i == kSisnet && telQuanti > 0);
             if (luce) {
-                HBRUSH bp = CreateSolidBrush(i == 3 ? kRosso : i == 4 ? RGB(0xff, 0x9f, 0x0a) : RGB(0x32, 0xd7, 0x4b));
+                HBRUSH bp = CreateSolidBrush(i == 3 ? kRosso : RGB(0x32, 0xd7, 0x4b));
                 HGDIOBJ vb = SelectObject(dc, bp), vp = SelectObject(dc, GetStockObject(NULL_PEN));
                 Ellipse(dc, v.right - k(16), v.top + k(5), v.right - k(9) + 1, v.top + k(12) + 1);
                 SelectObject(dc, vp); SelectObject(dc, vb);
@@ -561,50 +511,13 @@ Cartello Pannello::disegna(int w, int h, int dpi) {
         break;
     case 3:                                          // Record
         gruppo(L"Recording");
-        rigaTendina(L"R records", kRegistra, L"What the R key records. Output = the same video that OBS and "
-                                             L"the live stream get.");
+        rigaTendina(L"R records", kRegistra, L"What the R key records. Output = the same video that OBS gets.");
         gruppo(L"Replay");
         rigaCasella(kReplay, L"Keep the last 60 s (S saves, M slow-mo)", imp.replay,
-                    L"Keeps the last 60 seconds in memory: S saves them, M replays the last seconds in slow motion.");
+                    L"Keeps the last 60 seconds in memory: S saves them, M replays them in slow motion. Uses the graphics card all the time, so it is off by default.");
         bottone(kCartella, { sx, y, sx + k(170), y + k(24) }, L"Open recordings folder", kControllo, FW_NORMAL,
                 L"Videos › STX Link: recordings, replays, clips and reels.");
         y += k(24) + k(7);
-        break;
-    case 4:                                          // Live
-        gruppo(L"Live streaming");
-        {
-            const int a = k(28), bw = k(110);
-            bottone(kVai, { sx, y, sx + bw, y + a }, inDiretta ? L"■ End live" : L"Go live", inDiretta ? kRossoScuro : kControllo, FW_BOLD,
-                    L"Go live / end live (L)");
-            p.testo({ sx + bw + k(10), y, sx + interno, y + a }, statoDiretta, 12, FW_SEMIBOLD, inOnda ? kRosso : kSecondario,
-                    DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
-            y += a + k(9);
-        }
-        {
-            const int a = k(24), cw = k(92);
-            etichettaRiga(L"Service", a, nullptr);
-            tendinaIn(kServizio, { sx + etichetta, y, sx + interno - cw - k(6), y + a });
-            bottone(kChiave, { sx + interno - cw, y, sx + interno, y + a }, L"Stream key…", kControllo, FW_NORMAL,
-                    L"The stream key is kept in Windows Credential Manager, never in a file.");
-            y += a + k(7);
-        }
-        rigaTendina(L"Quality", kQualita, L"Pick about 2/3 of your upload speed.");
-        gruppo(L"Audio");
-        rigaTendina(L"Microphone", kMic, L"Microphone and music go out only while live.");
-        rigaCursore(L"Mic volume", kMicVol, L"%.0f%%", 100);
-        rigaTendina(L"Music", kMusica, L"It repeats when it ends.");
-        rigaCursore(L"Music volume", kMusicaVol, L"%.0f%%", 100);
-        {
-            const int a = k(22), m = k(7), cy = y + a / 2;
-            etichettaRiga(L"Level", a, nullptr);
-            const int x0 = sx + etichetta + m, x1 = sx + interno - k(44) - m;
-            p.tondo({ x0, cy - k(4), x1, cy + k(4) }, k(4), kControllo);
-            const float v = std::clamp(livello, 0.f, 1.f);
-            if (v > 0.005f)
-                p.tondo({ x0, cy - k(4), x0 + int(std::lround(v * (x1 - x0))), cy + k(4) }, k(4),
-                        v > 0.97f ? kRosso : v > 0.8f ? kGiallo : RGB(0x32, 0xd7, 0x4b));
-            y += a + k(7);
-        }
         break;
     case kSisnet: {                                  // il collegamento da copiare in SISNET, e a che punto siamo
         constexpr COLORREF kVerde = RGB(0x32, 0xd7, 0x4b);
@@ -645,49 +558,19 @@ Cartello Pannello::disegna(int w, int h, int dpi) {
         riga(L"If SISNET says \u201cStream unreachable\u201d, press Retry video stream there.", kSecondario, 11);
         gruppo(L"Status");
         auto stato = [&](const std::wstring &s, COLORREF c) {
-            const int a = k(20);
-            p.tondo({ sx + k(2), y + a / 2 - k(4), sx + k(10), y + a / 2 + k(4) }, k(8), c);
-            p.testo({ sx + k(20), y, sx + interno, y + a }, s, 12, FW_NORMAL, kBianco, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+            const int a = p.altezzaTesto(interno - k(20), s, 12) + k(3);
+            p.tondo({ sx + k(2), y + k(5), sx + k(10), y + k(13) }, k(8), c);
+            p.testo({ sx + k(20), y, sx + interno, y + a }, s, 12, FW_NORMAL, kBianco, DT_WORDBREAK);
             y += a + k(4);
         };
-        stato(videoArriva ? L"Goggles: video arriving" : L"Goggles: no video yet", videoArriva ? kVerde : kGiallo);
+        stato(motivo.empty() ? L"Goggles: no video yet" : motivo, videoArriva ? kVerde : kGiallo);
         stato(!ok ? L"Link: off" : telQuanti == 0 ? L"SISNET: not connected yet" : telQuanti == 1 ? L"SISNET: connected"
                   : std::to_wstring(telQuanti) + L" viewers connected", !ok ? kRosso : telQuanti ? kVerde : kGiallo);
         if (!telTempi.empty()) riga(telTempi, kSecondario, 11);
         gruppo(L"Options");
+        rigaTendina(L"Picture", kQualita, L"Fast: smaller pictures, for a slow PC or if SISNET stutters. Balanced: full size. Sharp: full size, less compression, more work for SISNET.");
+        rigaCasella(kSuono, L"Sound when video is lost", imp.suono, L"Beeps when the live video stops. The red banner always shows.");
         rigaCasella(kCondividi, L"Keep the video link on", telAcceso, L"The link works as soon as STX Link opens, for programs on this PC only.");
-        break;
-    }
-    case kTelefoni: {                                // Phones: anche i telefoni sulla stessa rete (QR)
-        auto riga = [&](const std::wstring &s, COLORREF c) {
-            const int a = p.altezzaTesto(interno, s, 11) + k(4);
-            p.testo({ sx, y, sx + interno, y + a }, s, 11, FW_NORMAL, c, DT_WORDBREAK);
-            y += a + k(7);
-        };
-        gruppo(L"Phones \u00B7 same Wi-Fi");
-        rigaCasella(kCondividiRete, L"Also share to phones", imp.condividiRete,
-                    L"Anyone on the same network can then watch: there is no password. Phones open the page in their browser, no app needed.");
-        if (telAcceso && imp.condividiRete && telErrore.empty()) {
-            if (telIndirizzo.empty()) riga(L"Waiting for a network: connect the PC to Wi-Fi or to your phone\u2019s hotspot.", kSecondario);
-            else {
-                int lato = 0;
-                const std::vector<bool> q = codiceQR(telIndirizzo, lato);
-                const int l = std::min(interno, k(220));
-                const RECT r = { sx, y, sx + l, y + l };
-                p.tondo(r, k(6), kBianco);
-                if (lato > 0) {
-                    const int m = (lato + 8), mod = l / m, x0 = sx + (l - mod * lato) / 2, y0 = y + (l - mod * lato) / 2;
-                    HBRUSH nero = CreateSolidBrush(RGB(0, 0, 0));
-                    for (int yy = 0; yy < lato; yy++)
-                        for (int xx = 0; xx < lato; xx++)
-                            if (q[size_t(yy * lato + xx)]) { RECT c2 = { x0 + xx * mod, y0 + yy * mod, x0 + (xx + 1) * mod, y0 + (yy + 1) * mod }; FillRect(dc, &c2, nero); }
-                    DeleteObject(nero);
-                }
-                y += l + k(7);
-                riga(std::wstring(telIndirizzo.begin(), telIndirizzo.end()), kBianco);
-                riga(L"Scan with the phone camera. If the page does not open, allow STX Link in Windows Defender Firewall.", kSecondario);
-            }
-        }
         break;
     }
     default:                                         // Output
@@ -702,7 +585,7 @@ Cartello Pannello::disegna(int w, int h, int dpi) {
         }
         gruppo(L"OBS");
         rigaCasella(kObs, L"Send Output to OBS (Spout: \u201cGoggles\u201d)", imp.obs,
-                    L"In OBS add a \u201cSpout2 Capture\u201d source and pick \u201cGoggles\u201d. It needs the free Spout2 plugin for OBS (see README).");
+                    L"Off by default: it uses the graphics card all the time. In OBS add a \u201cSpout2 Capture\u201d source and pick \u201cGoggles\u201d. It needs the free Spout2 plugin for OBS (see README).");
         gruppo(L"Second screen");
         rigaTendina(L"Screen", kHdmi, L"Only the clean video goes there, full screen: no panel, no stats. Connect a TV or monitor to the PC first.");
         rigaTendina(L"Shows", kHdmiSorgente);

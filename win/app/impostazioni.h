@@ -19,23 +19,17 @@ struct Impostazioni {
     std::wstring lut;                // file .cube; vuoto = nessuna
     double lutForza = 1;
     int registra = 0;                // 0 uscita, 1 originale dei goggles, 2 entrambi, 3 finestra intera
-    bool replay = true;
+    bool replay = false;             // spento: tiene occupata la scheda video tutto il tempo
     bool mostraUscita = false;       // la finestra mostra l'uscita invece del video grezzo
-    bool obs = true;                 // uscita a OBS e ad altri programmi con Spout (nome "Goggles")
+    bool obs = false;                // uscita a OBS e ad altri programmi con Spout (nome "Goggles")
     std::wstring hdmiSchermo;        // nome dello schermo esterno; vuoto = spento
     bool hdmiUscita = true;          // true: uscita elaborata; false: video grezzo
-    // diretta (la chiave NON è qui: sta nel Gestione credenziali di Windows)
-    int servizio = 0;                // 0 YouTube, 1 Twitch, 2 Facebook, 3 Custom
-    int kbit = 6000;                 // 3000, 4500, 6000, 9000
-    std::wstring serverMio;          // server per "Custom"
-    std::wstring mic;                // identificativo del microfono; vuoto = spento
-    double micVol = 1, musicaVol = 0.3;
-    std::wstring musica;             // file audio; vuoto = spenta
     bool condividi = true;           // video su http://127.0.0.1:8080/video, già all'avvio
-    bool condividiRete = false;      // anche ai telefoni e agli altri dispositivi della rete (senza password)
+    int qualita = 1;                 // /video: 0 Fast, 1 Balanced, 2 Sharp
+    bool suono = true;               // suono quando il video si interrompe
     // finestra (come il Mac dal 16 dic 2026): pannello a schede aperto o chiuso, scheda scelta, OSD sopra il video
     bool pannello = true;            // la prima volta si apre su SISNET, col collegamento da copiare
-    int scheda = 1;                  // sezione: 0 Source, 1 SISNET, 3 Record, 4 Live, 5 Phones, 6 Output
+    int scheda = 1;                  // sezione: 0 Source, 1 SISNET, 3 Record, 6 Output
     bool osd = true;
     // vista Regia (come il Mac): 0 = OSD e Regia (W cambia), 1 = solo OSD, 2 = solo Regia; regia = ora in Regia
     int finestra = 0;

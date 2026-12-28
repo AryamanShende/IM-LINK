@@ -1,5 +1,5 @@
 // Vista "Regia" come mac/app/Regia.swift (dal 16 dic 2026, bozza in bozze-ui/regia.html): Raw e Output affiancati,
-// striscia del replay (clic = slow-mo da quel punto), quattro tasti grandi, livello audio e riga di stato.
+// striscia del replay (clic = slow-mo da quel punto), tre tasti grandi e riga di stato.
 // Si alterna con l'OSD (tasto W) o si spegne dal pannello (Output › Window). Solo nella finestra: non va in uscita,
 // OBS, registrazioni o diretta.
 // Disegno: i due video li mette la scheda video nei riquadri (Schermo), sopra va una "velina" con fondo, titoli,
@@ -40,7 +40,7 @@ private:
 /// Dove sta ogni pezzo, nell'area del video (w×h, pannello escluso).
 struct Posti {
     RECT raw{}, out{};                           // riquadri dei due video
-    RECT striscia{}, tasti[4]{}, audio{}, stato{};
+    RECT striscia{}, tasti[3]{}, stato{};
     int titolo = 0;                              // y dei titoli sopra i riquadri
 };
 Posti disponi(int w, int h, int dpi);
@@ -54,7 +54,7 @@ struct Tasto {
         return nome == o.nome && tasto == o.tasto && stato == o.stato && acceso == o.acceso && luce == o.luce && abilitato == o.abilitato;
     }
 };
-/// Suggerimento dei tasti grandi (0 REC, 1 REPLAY, 2 SLOW-MO, 3 LIVE) e del livello audio (4).
+/// Suggerimento dei tasti grandi (0 REC, 1 REPLAY, 2 SLOW-MO).
 const wchar_t *aiutoTasto(int i);
 
 struct Dati {
@@ -65,14 +65,13 @@ struct Dati {
     COLORREF tallyFondo = 0, tallyTesto = 0, bordoOut = 0;
     BYTE tallyAlfa = 255;
     bool bordo = false;                          // bordo dell'Output colorato (bordoOut)
-    Tasto tasti[4];
-    int audio = 0;                               // 0…100
+    Tasto tasti[3];
     std::wstring stato, avviso;
     bool operator==(const Dati &o) const {
-        for (int i = 0; i < 4; i++) if (!(tasti[i] == o.tasti[i])) return false;
+        for (int i = 0; i < 3; i++) if (!(tasti[i] == o.tasti[i])) return false;
         return w == o.w && h == o.h && dpi == o.dpi && rawAlto == o.rawAlto && rawBasso == o.rawBasso && pallino == o.pallino &&
                notaOut == o.notaOut && tally == o.tally && tallyFondo == o.tallyFondo && tallyTesto == o.tallyTesto &&
-               bordoOut == o.bordoOut && tallyAlfa == o.tallyAlfa && bordo == o.bordo && audio == o.audio && stato == o.stato &&
+               bordoOut == o.bordoOut && tallyAlfa == o.tallyAlfa && bordo == o.bordo && stato == o.stato &&
                avviso == o.avviso;
     }
 };

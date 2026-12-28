@@ -50,7 +50,7 @@ done
 $P-g++ -std=c++17 -O2 -mssse3 -Wall -Wextra -Wno-missing-field-initializers -Wno-unknown-pragmas -DUNICODE -D_UNICODE \
   -D_WIN32_WINNT=0x0A00 -DNOMINMAX -DWIN32_LEAN_AND_MEAN -I"$FF/include" -municode -mwindows -static \
   ${FLAG[@]+"${FLAG[@]}"} -I"$T" -I"$T/spout" main.cpp ricevitore.cpp decoder.cpp schermo.cpp registratore.cpp uscita.cpp pannello.cpp impostazioni.cpp \
-  spout.cpp codifica.cpp audio.cpp diretta.cpp chiavi.cpp attesa.cpp osd.cpp regia.cpp regfinestra.cpp rivedi.cpp telefoni.cpp qr.cpp ${EXTRA[@]+"${EXTRA[@]}"} "${SPO[@]}" "$T/stab.o" "$T/lut.o" "$T/imlink.o" -o "$T/app.exe" \
+  spout.cpp codifica.cpp attesa.cpp osd.cpp regia.cpp regfinestra.cpp rivedi.cpp telefoni.cpp ${EXTRA[@]+"${EXTRA[@]}"} "${SPO[@]}" "$T/stab.o" "$T/lut.o" "$T/imlink.o" -o "$T/app.exe" \
   "$FF/lib/libavformat.a" "$FF/lib/libavcodec.a" "$FF/lib/libswresample.a" "$FF/lib/libavutil.a" \
   -L../terzi/deps/lib -lopenh264 -lvpl -l:libc++.a -l:libunwind.a -lsecur32 -lncrypt -lcrypt32 -lbcrypt -lstrmiids \
   -ld3d11 -ldxgi -ldxguid -ld3dcompiler -lws2_32 -liphlpapi -lwinmm -lshell32 -luser32 -lgdi32 -ladvapi32 -lole32 -loleaut32 -luuid -lwindowscodecs -lcomdlg32 -lshlwapi -lpsapi -lversion -lcomctl32 -lgdiplus -lmfplat -lmf -lmfreadwrite -lmfuuid -lwinusb -lsetupapi -lurlmon -lwinhttp -s

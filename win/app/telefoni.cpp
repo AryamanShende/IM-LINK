@@ -15,8 +15,9 @@ extern "C" {
 
 namespace {
 constexpr int kPortaBase = Telefoni::kPorta;
-constexpr int kLarghezza = 1920;                         // di fatto la misura originale: ridurre costa più che codificare tutto
-constexpr double kFpsMax = 60, kQualita = 0.75;          // 60: il video a 30 fps passa tutto anche se arriva un po' irregolare
+struct Livello { int largo; float jpeg; };
+constexpr Livello kLivelli[3] = { { 960, 0.6f }, { 1920, 0.75f }, { 1920, 0.9f } };   // 1920: di fatto la misura originale
+constexpr double kFpsMax = 60;                           // 60: il video a 30 fps passa tutto anche se arriva un po' irregolare
 
 /// Pagina per il telefono: video a tutto schermo, si ricollega da sola se il PC sparisce un momento (come il Mac).
 const char kPagina[] = R"(<!DOCTYPE html>
@@ -85,7 +86,7 @@ std::string permessi(const std::string &origine) {
 }
 
 /// Cartello mandato finché i goggles non danno video: chi si collega vede subito qualcosa, non un errore.
-void cartelloAttesa(std::vector<uint8_t> &px, int &w, int &h, int &passo) {
+void cartelloAttesa(std::vector<uint8_t> &px, int &w, int &h, int &passo, bool perso) {
     w = 1440; h = 1080; passo = w * 3;
     px.assign(size_t(passo) * size_t(h), 0);
     BITMAPINFO bi = {};
@@ -105,8 +106,8 @@ void cartelloAttesa(std::vector<uint8_t> &px, int &w, int &h, int &passo) {
             SelectObject(dc, vf);
             DeleteObject(f);
         };
-        scrivi(L"Connected to STX Link", 440, 64, FW_BOLD, kAccentoGdi);
-        scrivi(L"Waiting for video from the goggles", 550, 44, FW_NORMAL, RGB(235, 235, 235));
+        scrivi(perso ? L"VIDEO LOST" : L"Connected to STX Link", 440, 64, FW_BOLD, perso ? RGB(255, 82, 74) : kAccentoGdi);
+        scrivi(perso ? L"Reconnecting to the goggles" : L"Waiting for video from the goggles", 550, 44, FW_NORMAL, RGB(235, 235, 235));
         GdiFlush();
         std::memcpy(px.data(), p, px.size());
         SelectObject(dc, v);
@@ -121,14 +122,14 @@ void rispondi(SOCKET c, const char *stato, const char *tipo, const std::string &
     if (mandaTutto(c, h.data(), h.size())) mandaTutto(c, corpo.data(), corpo.size());
 }
 
-/// NV12 o YUV 4:2:0 planare (BT.709) → BGR 24 bit, ridotta a larghezza ≤ kLarghezza con interpolazione bilineare.
+/// NV12 o YUV 4:2:0 planare (BT.709) → BGR 24 bit, ridotta a larghezza ≤ largo con interpolazione bilineare.
 /// Il colore si calcola a metà risoluzione: la JPEG lo dimezza comunque.
 class Riduttore {
 public:
     std::vector<uint8_t> px;
     int w = 0, h = 0, passo = 0;
-    void riduci(const AVFrame *f) {
-        prepara(f->width, f->height);
+    void riduci(const AVFrame *f, int largo) {
+        prepara(f->width, f->height, largo);
         const bool nv12 = f->format == 23 /* AV_PIX_FMT_NV12 */;
         const bool pieno = f->format == 12 /* YUVJ420P */ || f->color_range == 2 /* AVCOL_RANGE_JPEG */;   // valori 0-255 invece di 16-235
         const int kY = pieno ? 256 : 298, zero = pieno ? 0 : 16, rV = pieno ? 403 : 459, gU = pieno ? 48 : 55, gV = pieno ? 120 : 136,
@@ -175,10 +176,10 @@ private:
         }
         return p;
     }
-    void prepara(int sw, int sh) {
-        if (sw == sw_ && sh == sh_) return;
-        sw_ = sw; sh_ = sh; cw_ = (sw + 1) / 2;
-        const double k = std::min(1.0, double(kLarghezza) / std::max(1, sw));
+    void prepara(int sw, int sh, int largo) {
+        if (sw == sw_ && sh == sh_ && largo == largo_) return;
+        largo_ = largo; sw_ = sw; sh_ = sh; cw_ = (sw + 1) / 2;
+        const double k = std::min(1.0, double(largo) / std::max(1, sw));
         w = std::max(2, int(sw * k + 0.5)) & ~1;
         h = std::max(2, int(sh * k + 0.5)) & ~1;
         passo = (w * 3 + 3) & ~3;
@@ -201,13 +202,13 @@ private:
         if (m == n) { std::memcpy(o, t, size_t(m)); return; }
         for (int x = 0; x < m; x++) { const Punto &c = col[size_t(x)]; o[x] = uint8_t((t[c.a] * (128 - c.q) + t[c.b] * c.q + 64) >> 7); }
     }
-    int sw_ = 0, sh_ = 0, cw_ = 0;
+    int sw_ = 0, sh_ = 0, cw_ = 0, largo_ = 0;
     std::vector<Punto> px_, py_, cx_, cy_;
     std::vector<uint8_t> tmp_, y_, u_, v_, pb_, pg_, pr_;
     std::vector<int> b_, g_, r_;
 };
 
-std::vector<uint8_t> jpeg(IWICImagingFactory *wic, const std::vector<uint8_t> &px, int w, int h, int passo) {
+std::vector<uint8_t> jpeg(IWICImagingFactory *wic, const std::vector<uint8_t> &px, int w, int h, int passo, float qualita) {
     std::vector<uint8_t> r;
     IStream *st = nullptr;
     IWICBitmapEncoder *enc = nullptr;
@@ -219,7 +220,7 @@ std::vector<uint8_t> jpeg(IWICImagingFactory *wic, const std::vector<uint8_t> &p
         o.pstrName = const_cast<LPOLESTR>(L"ImageQuality");
         VARIANT v;
         VariantInit(&v);
-        v.vt = VT_R4; v.fltVal = float(kQualita);
+        v.vt = VT_R4; v.fltVal = qualita;
         pr->Write(1, &o, &v);
         WICPixelFormatGUID fm = GUID_WICPixelFormat24bppBGR;
         if (SUCCEEDED(fr->Initialize(pr)) && SUCCEEDED(fr->SetSize(UINT(w), UINT(h))) && SUCCEEDED(fr->SetPixelFormat(&fm)) &&
@@ -243,9 +244,8 @@ std::vector<uint8_t> jpeg(IWICImagingFactory *wic, const std::vector<uint8_t> &p
 }
 }  // namespace
 
-void Telefoni::accendi(bool rete) {
+void Telefoni::accendi() {
     if (acceso_) return;
-    rete_ = rete;
     WSADATA wd;
     WSAStartup(MAKEWORD(2, 2), &wd);
     { std::lock_guard<std::mutex> l(m_); errore_.clear(); }
@@ -259,7 +259,7 @@ void Telefoni::accendi(bool rete) {
         sockaddr_in a = {};
         a.sin_family = AF_INET;
         a.sin_port = htons(u_short(p));
-        a.sin_addr.s_addr = htonl(rete ? INADDR_ANY : INADDR_LOOPBACK)   /* senza rete: solo questo PC, il firewall non chiede niente */;
+        a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);   // solo questo PC: il firewall non chiede niente
         if (bind(s, reinterpret_cast<sockaddr *>(&a), sizeof a) == 0 && listen(s, 8) == 0) break;
         closesocket(s);
         s = INVALID_SOCKET;
@@ -313,12 +313,12 @@ void Telefoni::riprova() {
     sockaddr_in a = {};
     a.sin_family = AF_INET;
     a.sin_port = htons(kPortaBase);
-    a.sin_addr.s_addr = htonl(rete_ ? INADDR_ANY : INADDR_LOOPBACK);
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     const bool libera = bind(s, reinterpret_cast<sockaddr *>(&a), sizeof a) == 0;
     closesocket(s);
     if (!libera) return;
     spegni();
-    accendi(rete_);
+    accendi();
 }
 
 Telefoni::Tempi Telefoni::tempi() const {
@@ -326,43 +326,6 @@ Telefoni::Tempi Telefoni::tempi() const {
     Tempi t = tempi_;
     if (adesso() - ultima_ > 2) t.fps = 0;
     return t;
-}
-
-std::string Telefoni::indirizzo() const {
-    const int p = porta_;
-    if (!acceso_ || p == 0) return {};
-    if (!rete_) return "http://127.0.0.1:" + std::to_string(p);
-    ULONG n = 16 << 10;
-    std::vector<uint8_t> b(n);
-    auto *a = reinterpret_cast<IP_ADAPTER_ADDRESSES *>(b.data());
-    if (GetAdaptersAddresses(AF_INET, GAA_FLAG_INCLUDE_GATEWAYS | GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER, nullptr, a, &n) == ERROR_BUFFER_OVERFLOW) {
-        b.resize(n);
-        a = reinterpret_cast<IP_ADAPTER_ADDRESSES *>(b.data());
-    }
-    if (GetAdaptersAddresses(AF_INET, GAA_FLAG_INCLUDE_GATEWAYS | GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER, nullptr, a, &n) != NO_ERROR) return {};
-    // prima il Wi-Fi con un router, poi il cavo di rete, poi il resto; le reti dei goggles (192.168.42.x, 192.168.60.x),
-    // dove non ci sono telefoni, per ultime
-    std::string scelto;
-    int peso = 99;
-    for (auto *x = a; x; x = x->Next) {
-        if (x->OperStatus != IfOperStatusUp || x->IfType == IF_TYPE_SOFTWARE_LOOPBACK) continue;
-        for (auto *u = x->FirstUnicastAddress; u; u = u->Next) {
-            const auto *s = reinterpret_cast<const sockaddr_in *>(u->Address.lpSockaddr);
-            if (s->sin_family != AF_INET) continue;
-            const uint32_t ip = ntohl(s->sin_addr.s_addr);
-            if ((ip >> 16) == 0xa9fe || (ip >> 24) == 127) continue;            // 169.254 = nessuna rete vera
-            int q = x->IfType == IF_TYPE_IEEE80211 ? 0 : x->IfType == IF_TYPE_ETHERNET_CSMACD ? 2 : 4;
-            if (!x->FirstGatewayAddress) q += 1;
-            if ((ip & 0xffffff00) == 0xc0a82a00 || (ip & 0xffffff00) == 0xc0a83c00) q = 10;
-            if (q < peso) {
-                char t[INET_ADDRSTRLEN] = {};
-                inet_ntop(AF_INET, &s->sin_addr, t, sizeof t);
-                peso = q; scelto = t;
-            }
-        }
-    }
-    if (scelto.empty()) return {};
-    return "http://" + scelto + (p == 80 ? "" : ":" + std::to_string(p));
 }
 
 void Telefoni::aggiungi(const AVFrame *f) {
@@ -385,11 +348,13 @@ void Telefoni::codifica() {
     if (wic) {
         std::vector<uint8_t> px;
         int w, h, passo;
-        cartelloAttesa(px, w, h, passo);
-        auto j = std::make_shared<const std::vector<uint8_t>>(jpeg(wic, px, w, h, passo));
-        std::lock_guard<std::mutex> l(m_);
-        if (!j->empty()) cartello_ = std::move(j);
-        cv_.notify_all();
+        for (bool perso : { false, true }) {
+            cartelloAttesa(px, w, h, passo, perso);
+            auto j = std::make_shared<const std::vector<uint8_t>>(jpeg(wic, px, w, h, passo, 0.75f));
+            std::lock_guard<std::mutex> l(m_);
+            if (!j->empty()) (perso ? perduto_ : cartello_) = std::move(j);
+            cv_.notify_all();
+        }
     }
     for (;;) {
         AVFrame *f = nullptr;
@@ -404,7 +369,8 @@ void Telefoni::codifica() {
         std::vector<uint8_t> j;
         const double t0 = adesso();
         double t1 = t0;
-        if (wic) { rid.riduci(f); t1 = adesso(); j = jpeg(wic, rid.px, rid.w, rid.h, rid.passo); }
+        const Livello lv = kLivelli[std::clamp(qualita_.load(), 0, 2)];
+        if (wic) { rid.riduci(f, lv.largo); t1 = adesso(); j = jpeg(wic, rid.px, rid.w, rid.h, rid.passo, lv.jpeg); }
         const double t2 = adesso();
         av_frame_free(&f);
         if (j.empty()) continue;
@@ -428,7 +394,11 @@ void Telefoni::codifica() {
 void Telefoni::ascolta(uintptr_t s) {
     for (;;) {
         const SOCKET c = accept(SOCKET(s), nullptr, nullptr);
-        if (c == INVALID_SOCKET) break;              // chiusa da spegni()
+        if (c == INVALID_SOCKET) {                   // chiusa da spegni(), o un cliente sparito a metà: allora si continua
+            if (!acceso_) break;
+            Sleep(50);
+            continue;
+        }
         std::lock_guard<std::mutex> l(m_);
         if (!acceso_) { closesocket(c); break; }
         aperti_.push_back(uintptr_t(c));
@@ -493,11 +463,12 @@ void Telefoni::servi(uintptr_t cc) {
                         j = jpeg_;
                         ultima = ora;
                     } else {
-                        // niente video: subito all'inizio, poi dopo 2 s senza immagini, il cartello una volta al secondo.
+                        // niente video: subito all'inizio, poi dopo 1 s senza immagini, il cartello una volta al secondo.
                         // Meglio di un'immagine ferma che sembra dal vivo, e chi guarda non pensa che siamo spariti.
-                        if (!cartello_ || ora - cartelloAl < 1 || (ora - ultima < 2 && ultima != via0)) continue;
+                        const auto &ct = ultima != via0 && ora - ultima < 60 ? perduto_ : cartello_;
+                        if (!ct || ora - cartelloAl < 1 || (ora - ultima < 1 && ultima != via0)) continue;
                         cartelloAl = ora;
-                        j = cartello_;
+                        j = ct;
                     }
                 }
                 // Il separatore va subito dopo l'immagine, non prima della successiva: molti programmi mostrano una

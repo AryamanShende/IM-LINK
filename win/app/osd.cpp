@@ -99,7 +99,16 @@ Cartello disegna(const Dati &d) {
         angolo(g, d.ad, float(d.w) - mx, alto, true, false, d.dpi, 0);
         angolo(g, d.bs, mx, basso, false, true, d.dpi, 0);
         angolo(g, d.bd, float(d.w) - mx, basso, true, true, d.dpi, 0);
-        if (!d.avviso.empty()) {                     // come il Mac: fascia gialla, testo nero, in alto al centro
+        if (!d.perso.empty()) {
+            Font f(famiglie().ui, 20 * k, FontStyleBold, UnitPixel);
+            StringFormat sf(StringFormatFlagsNoWrap);
+            sf.SetAlignment(StringAlignmentCenter); sf.SetLineAlignment(StringAlignmentCenter);
+            sf.SetTrimming(StringTrimmingEllipsisCharacter);
+            const RectF r(0, 36 * k, float(d.w), 48 * k);
+            SolidBrush rosso(Color(255, 200, 24, 24)), bianco(Color(255, 255, 255, 255));
+            g.FillRectangle(&rosso, r);
+            g.DrawString(d.perso.c_str(), INT(d.perso.size()), &f, r, &sf, &bianco);
+        } else if (!d.avviso.empty()) {              // come il Mac: fascia gialla, testo nero, in alto al centro
             Font f(famiglie().ui, 15 * k, FontStyleBold, UnitPixel);
             StringFormat sf(StringFormatFlagsNoWrap);
             sf.SetAlignment(StringAlignmentCenter); sf.SetLineAlignment(StringAlignmentCenter);

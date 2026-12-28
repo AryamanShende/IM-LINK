@@ -129,25 +129,22 @@ Posti disponi(int w, int h, int dpi) {
     int y = y0 + bh + tra;
     p.striscia = { m, y, w - m, y + k(104) };
     y = p.striscia.bottom + tra;
-    p.audio = { w - m - k(140), y, w - m, y + k(72) };
-    const int tw = std::max<int>(1, (p.audio.left - tra - m - 3 * tra) / 4);
-    for (int i = 0; i < 4; i++) p.tasti[i] = { m + i * (tw + tra), y, m + i * (tw + tra) + tw, y + k(72) };
+    const int tw = std::max<int>(1, (w - 2 * m - 2 * tra) / 3);
+    for (int i = 0; i < 3; i++) p.tasti[i] = { m + i * (tw + tra), y, m + i * (tw + tra) + tw, y + k(72) };
     y += k(72) + tra;
     p.stato = { m + k(2), y, w - m, y + k(16) };
     return p;
 }
 
 const wchar_t *aiutoTasto(int i) {
-    static const wchar_t *t[5] = {
+    static const wchar_t *t[3] = {
         L"Start/stop recording",
         L"Save the last 10, 20, 30 or 60 seconds: pick it with the buttons on the strip. Shift+S (or SAVE CLIP on the strip) "
         L"saves only the blue box, at normal speed.",
         L"Slow-motion replay of the last seconds. Click or drag on the strip above to start from another point; drag the left "
         L"edge of the blue box to change the length.",
-        L"Go live / end live (set it up in the Live tab)",
-        L"Live stream audio: microphone and music",
     };
-    return i >= 0 && i < 5 ? t[i] : nullptr;
+    return i >= 0 && i < 3 ? t[i] : nullptr;
 }
 
 Cartello disegna(const Dati &d, const Posti &p) {
@@ -200,7 +197,7 @@ Cartello disegna(const Dati &d, const Posti &p) {
         // tasti grandi
         Font nome(&ui, 17 * k, FontStyleBold, UnitPixel), tasto(&mono, 10.5f * k, FontStyleBold, UnitPixel),
             sotto(&mono, 11.5f * k, FontStyleRegular, UnitPixel);
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < 3; i++) {
             const Tasto &t = d.tasti[i];
             const RectF r = rf(p.tasti[i]);
             const BYTE a = t.abilitato ? 255 : 102;
@@ -218,20 +215,6 @@ Cartello disegna(const Dati &d, const Posti &p) {
             orla(g, rk, 4 * k, Color(BYTE(a * 0.2f), 255, 255, 255), 1);
             scrivi(g, kt, tasto, rk.X, rk.Y, grigio(153, a));
             scriviIn(g, t.stato, sotto, RectF(r.X + 12 * k, r.Y + 42 * k, r.Width - 22 * k, 18 * k), t.luce ? grigio(217, a) : grigio(140, a));
-        }
-        // livello audio della diretta
-        {
-            const RectF r = rf(p.audio);
-            riempi(g, r, 9 * k, grigio(28));
-            Font et(&mono, 10.5f * k, FontStyleBold, UnitPixel);
-            scrivi(g, L"AUDIO", et, r.X + 12 * k, r.Y + 20 * k, grigio(128));
-            const RectF fondo(r.X + 12 * k, r.Y + 40 * k, 116 * k, 10 * k);
-            riempi(g, fondo, 3 * k, grigio(51));
-            const float v = std::clamp(d.audio, 0, 100) / 100.f;
-            if (v > 0) {
-                const Color c = v >= 0.97f ? Color(255, 255, 69, 58) : v >= 0.8f ? kGiallo : Color(255, 52, 199, 89);
-                riempi(g, RectF(fondo.X, fondo.Y, fondo.Width * v, fondo.Height), 3 * k, c);
-            }
         }
         // riga di stato
         scriviIn(g, d.stato, sotto, rf(p.stato), grigio(140));
