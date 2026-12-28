@@ -206,7 +206,19 @@ void Registratore::lavora() {
         if (dire && parla_) avviso(L"Recording saved in Videos › STX Link");
         if (dire && salvato) salvato(nomeAperto);
     };
+    // Il codificatore trattiene circa 1 s di immagini: prima di chiuderlo si scrivono nel file. Dopo non si usa più.
+    auto svuota = [&] {
+        if (!enc || !file.oc || avcodec_send_frame(enc, nullptr) < 0) return;
+        while (avcodec_receive_packet(enc, pkt) >= 0) {
+            const bool ok = file.scrivi(pkt);
+            av_packet_unref(pkt);
+            if (!ok) break;
+        }
+    };
+    int64_t scritto = AV_NOPTS_VALUE, finoA = AV_NOPTS_VALUE;   // ultimo pts nel file; dove finisce la registrazione fermata
+    double fermataAl = 0;
     auto chiudiCodifica = [&] {
+        svuota();
         chiudiFile(false);
         {
             std::lock_guard<std::mutex> l(mr_);
@@ -294,6 +306,7 @@ void Registratore::lavora() {
                             avviso(L"Cannot create the recording file in Videos › STX Link");
                         }
                     }
+                    if (file.oc) scritto = pkt->pts;
                     if (file.oc && !file.scrivi(pkt)) {
                         vuoleRegistrare_ = false;
                         chiudiFile(false);
@@ -315,7 +328,12 @@ void Registratore::lavora() {
             }
             av_frame_free(&v.f);
         }
-        if (!vuoleRegistrare_ && file.oc) chiudiFile(true);
+        if (vuoleRegistrare_ || !file.oc) finoA = AV_NOPTS_VALUE;
+        else if (!replayAcceso_) { svuota(); chiudiFile(true); chiudiCodifica(); senzaCodifica = false; }
+        else {                                           // il replay continua: si aspettano le immagini ancora nel codificatore
+            if (finoA == AV_NOPTS_VALUE) { finoA = ultimoPts; fermataAl = adesso(); }
+            if (scritto >= finoA || adesso() - fermataAl > 2) { chiudiFile(true); finoA = AV_NOPTS_VALUE; }
+        }
         if (!serve() && enc) { chiudiCodifica(); senzaCodifica = false; }   // niente da fare: la scheda video riposa
         double secReplay = 0;
         {
@@ -328,6 +346,7 @@ void Registratore::lavora() {
             st_.replay = secReplay;
         }
     }
+    svuota();
     chiudiFile(false);
     {
         std::lock_guard<std::mutex> lr(mr_);
