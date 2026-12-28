@@ -14,7 +14,14 @@ jobs:
       - name: Install tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build nasm zip xz-utils
+          sudo apt-get install -y cmake ninja-build nasm zip xz-utils ffmpeg
+      - name: Reuse compiled libraries
+        uses: actions/cache@v4
+        with:
+          path: |
+            win/terzi/deps
+            win/terzi/ffmpeg-h264
+          key: libs-${{ hashFiles('win/app/ffmpeg.sh', 'win/app/dipendenze.sh', 'win/app/pkg-config-mini.py') }}
       - name: Get compiler and sources
         run: |
           set -euo pipefail
@@ -24,8 +31,21 @@ jobs:
           curl -fsSL -o win/terzi/scaricati/libvpl-2.17.0.tar.gz https://github.com/intel/libvpl/archive/refs/tags/v2.17.0.tar.gz
       - name: Build
         run: bash win/app/costruisci.sh
+      - name: Check that the exe needs no extra DLL
+        run: |
+          set -euo pipefail
+          win/strumenti/llvm-mingw*/bin/llvm-objdump -p "win/IM-LINK Win/IM-LINK Win.exe" | grep 'DLL Name' | sort -u | tee imports.txt
+          test -s imports.txt
+          if grep -Ei 'avcodec|avformat|avutil|swresample|libc\+\+|libunwind' imports.txt; then exit 1; fi
+      - name: Make the numbered test video
+        run: bash win/test/make-clip.sh clip.h264
       - uses: actions/upload-artifact@v4
         with:
           name: windows-app
           path: win/IM-LINK Win/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: test-clip
+          path: clip.h264
           if-no-files-found: error

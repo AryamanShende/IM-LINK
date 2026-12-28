@@ -21,7 +21,7 @@ command -v $P-g++ >/dev/null && command -v $P-windres >/dev/null ||
   { echo "Manca il compilatore per Windows (vedi win/LEGGIMI.md)."; exit 1; }
 
 FF=../terzi/ffmpeg-h264
-[ -f "$FF/bin/avformat-62.dll" ] || ./ffmpeg.sh
+[ -f "$FF/lib/libavformat.a" ] || ./ffmpeg.sh
 
 if [ $PUBBLICA = 1 ]; then BASE=../pubblica; mkdir -p "$BASE"; else BASE=..; fi
 OUT="$BASE/IM-LINK Win"
@@ -52,7 +52,8 @@ $P-g++ -std=c++17 -O2 -Wall -Wextra -Wno-missing-field-initializers -Wno-unknown
   -D_WIN32_WINNT=0x0A00 -DNOMINMAX -DWIN32_LEAN_AND_MEAN -I"$FF/include" -municode -mwindows -static \
   ${FLAG[@]+"${FLAG[@]}"} -I"$T" -I"$T/spout" main.cpp ricevitore.cpp decoder.cpp schermo.cpp registratore.cpp uscita.cpp pannello.cpp impostazioni.cpp \
   spout.cpp codifica.cpp audio.cpp diretta.cpp chiavi.cpp attesa.cpp osd.cpp regia.cpp regfinestra.cpp rivedi.cpp telefoni.cpp qr.cpp ${EXTRA[@]+"${EXTRA[@]}"} "${SPO[@]}" "$T/stab.o" "$T/lut.o" "$T/imlink.o" -o "$T/app.exe" \
-  "$FF/lib/libavformat.dll.a" "$FF/lib/libavcodec.dll.a" "$FF/lib/libavutil.dll.a" "$FF/lib/libswresample.dll.a" \
+  "$FF/lib/libavformat.a" "$FF/lib/libavcodec.a" "$FF/lib/libswresample.a" "$FF/lib/libavutil.a" \
+  -L../terzi/deps/lib -lopenh264 -lvpl -l:libc++.a -l:libunwind.a -lsecur32 -lncrypt -lcrypt32 -lbcrypt -lstrmiids \
   -ld3d11 -ldxgi -ldxguid -ld3dcompiler -lws2_32 -liphlpapi -lwinmm -lshell32 -luser32 -lgdi32 -ladvapi32 -lole32 -loleaut32 -luuid -lwindowscodecs -lcomdlg32 -lshlwapi -lpsapi -lversion -lcomctl32 -lgdiplus -lmfplat -lmf -lmfreadwrite -lmfuuid -lwinusb -lsetupapi -lurlmon -lwinhttp -s
 # Controllo: deve essere davvero un programma Windows a 64 bit (PE32+, x86-64, finestra).
 python3 - "$T/app.exe" <<'C'
@@ -67,7 +68,6 @@ C
 rm -rf "$OUT"                         # niente file vecchi rimasti dalle versioni prima
 mkdir -p "$OUT"
 cp "$T/app.exe" "$OUT/IM-LINK Win.exe"
-cp "$FF/bin/avcodec-62.dll" "$FF/bin/avformat-62.dll" "$FF/bin/avutil-60.dll" "$FF/bin/swresample-6.dll" "$OUT/"
 # testi con a-capo di Windows (CRLF), per il Blocco note
 crlf() { python3 -c 'import sys; d=open(sys.argv[1],"rb").read().replace(b"\r\n",b"\n").replace(b"\n",b"\r\n"); open(sys.argv[2],"wb").write(d)' "$1" "$2"; }
 crlf "$FF/FFmpeg-LGPL.txt" "$OUT/FFmpeg-LGPL.txt"

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # FFmpeg ridotto per Windows: decodifica H.264, codifica H.264 con Media Foundation (la scheda video
-# del PC), scrittura MP4. Solo parti LGPL, in DLL separate. Lo chiama costruisci.sh.
+# del PC), scrittura MP4. Solo parti LGPL, statiche: finiscono dentro l'exe. Lo chiama costruisci.sh.
 # Dirette: RTMP/RTMPS (TLS di Windows, Schannel), FLV, AAC; musica: MP3, M4A/AAC, WAV, FLAC, OGG.
 # Codificatori H.264 provati dall'app: Media Foundation, AMD AMF, NVIDIA NVENC, Intel Quick Sync,
 # OpenH264 (Cisco) e MPEG-4 come ultima risorsa. Le parti di terzi le prepara dipendenze.sh.
@@ -32,7 +32,7 @@ P=x86_64-w64-mingw32-
   --enable-parser=aac,mpegaudio,flac,vorbis --enable-swresample \
   --disable-programs --disable-doc --disable-avdevice \
   --disable-swscale --disable-avfilter --disable-autodetect \
-  --enable-w32threads --enable-shared --disable-static >configure.txt 2>&1 || { tail -20 configure.txt; exit 1; }
+  --enable-w32threads --enable-static --disable-shared >configure.txt 2>&1 || { tail -20 configure.txt; exit 1; }
 make -j8 >make.txt 2>&1 || { tail -30 make.txt; exit 1; }
 rm -rf "$DEST"
 make install >/dev/null 2>&1
