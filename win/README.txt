@@ -1,9 +1,8 @@
 STX Link 1.0 - live video from DJI Goggles 3 on a Windows PC
-A modified version of IM-LINK by IMFPV (Ivan Mole'), MIT license.
 
 STX Link.exe is all you need: it runs from any folder. The text files are licenses.
 
-1. Close IM-LINK and DJI Fly: only one program can receive the goggles' video.
+1. Close DJI Fly and any other goggles viewer: only one program can receive the goggles' video.
 2. Goggles: turn on Share Liveview to Mobile Device via Wi-Fi, and
    Settings > About > OTG Wired Connection to Computer.
 3. Connect a USB-C data cable and open STX Link.exe. The first time Windows

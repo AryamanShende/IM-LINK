@@ -257,7 +257,7 @@ attesa::Testi testiAttesa(const Scritte &s) {
     x.luceTesto = s.luceTesto;
     x.modello = s.modello;
     x.avviso = s.avviso;
-    x.tasti = L"Based on IM-LINK by IMFPV  ·  Tab settings  ·  F full screen  ·  U raw / output  ·  R record  ·  S save replay  ·  M slow-mo  ·  L live";
+    x.tasti = L"Tab settings  ·  F full screen  ·  U raw / output  ·  R record  ·  S save replay  ·  M slow-mo  ·  L live";
     return x;
 }
 

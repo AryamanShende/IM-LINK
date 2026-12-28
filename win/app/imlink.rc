@@ -21,7 +21,6 @@ BEGIN
       VALUE "FileVersion", IML_VERSIONE
       VALUE "ProductVersion", IML_VERSIONE " build " IML_BUILD
       VALUE "OriginalFilename", "STX Link.exe"
-      VALUE "LegalCopyright", "Based on IM-LINK, Copyright (c) 2026 IMFPV - Ivan Molè (MIT)"
     END
   END
   BLOCK "VarFileInfo"

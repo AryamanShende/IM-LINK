@@ -558,13 +558,6 @@ Cartello Pannello::disegna(int w, int h, int dpi) {
         gruppo(L"Video source");
         rigaTendina(L"Video from", kSorgente, L"G3 \u00B7 DJI liveview: DJI Goggles 3, stock, about 10 Mbit/s, on Wi-Fi or USB-C."
                                               );
-        gruppo(L"About");
-        {
-            const std::wstring s = L"STX Link is a modified version of IM-LINK by IMFPV (Ivan Mol\u00E8), used under the MIT licence.";
-            const int a = p.altezzaTesto(interno, s, 12) + k(4);
-            p.testo({ sx, y, sx + interno, y + a }, s, 12, FW_NORMAL, kSecondario, DT_WORDBREAK);
-            y += a + k(7);
-        }
         break;
     case 3:                                          // Record
         gruppo(L"Recording");
