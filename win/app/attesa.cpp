@@ -16,7 +16,7 @@ namespace attesa {
 namespace {
 
 ULONG_PTR g_token = 0;
-Bitmap *g_logo = nullptr;                    // logo (risorsa 2, logo.jpg)
+Bitmap *g_logo = nullptr;                    // logo (risorsa 2, logo.png)
 constexpr double kLargo = 440, kAlto = 170;  // scena, in punti del Mac
 constexpr double kPi = 3.14159265358979;
 
@@ -297,20 +297,14 @@ void semaforo(Graphics &g, double x, double y, double w, double k, int luce, con
     g.DrawString(t.c_str(), -1, &f, PointF(REAL(x + (kBordoC + kPunto + kSpazio) * k), REAL(cy - m.Height / 2)), &bianco);
 }
 
-/// Logo tondo nel cerchio (x, y, r), bordi lisciati.
-void logoTondo(Graphics &g, double x, double y, double r, double alfa) {
-    if (r < 1) return;
-    SolidBrush nero(Color(BYTE(255 * alfa), 0, 0, 0));
-    g.FillEllipse(&nero, REAL(x - r), REAL(y - r), REAL(2 * r), REAL(2 * r));
-    if (!g_logo) return;
+/// Logo centrato in (x, y), alto al massimo `alto` e largo al massimo `largo`.
+void disegnaLogo(Graphics &g, double x, double y, double alto, double largo, double alfa) {
+    if (!g_logo || alto < 1) return;
+    const double iw = g_logo->GetWidth(), ih = g_logo->GetHeight(), k = std::min(alto / ih, largo / iw);
     ImageAttributes ia;
     ColorMatrix cm = { { { 1, 0, 0, 0, 0 }, { 0, 1, 0, 0, 0 }, { 0, 0, 1, 0, 0 }, { 0, 0, 0, REAL(alfa), 0 }, { 0, 0, 0, 0, 1 } } };
     ia.SetColorMatrix(&cm);
-    const RectF dove(REAL(x - r), REAL(y - r), REAL(2 * r), REAL(2 * r));
-    TextureBrush tb(g_logo, RectF(0, 0, REAL(g_logo->GetWidth()), REAL(g_logo->GetHeight())), &ia);
-    tb.ScaleTransform(dove.Width / REAL(g_logo->GetWidth()), dove.Height / REAL(g_logo->GetHeight()), MatrixOrderAppend);
-    tb.TranslateTransform(dove.X, dove.Y, MatrixOrderAppend);
-    g.FillEllipse(&tb, dove);
+    g.DrawImage(g_logo, RectF(REAL(x - iw * k / 2), REAL(y - ih * k / 2), REAL(iw * k), REAL(ih * k)), 0, 0, REAL(iw), REAL(ih), UnitPixel, &ia);
 }
 
 SizeF misura(Graphics &g, const wchar_t *s, const Font &f) {
@@ -428,7 +422,7 @@ Cartello disegna(int w, int h, int dpi, const Testi &tx, Modo modo, double tScen
         auto fra = [&](double a, double b) { return a + (b - a) * va; };
         const double x = fra(cx, cx), yy = fra(h * 0.44, yLogo);
         const double r = fra(raggio * (0.85 + 0.15 * dolce(t, 0, 1.4)), logo / 2);
-        logoTondo(g, x, yy, r, dolce(t, 0.1, 0.8));
+        disegnaLogo(g, x, yy, 2 * r, w * 0.8, dolce(t, 0.1, 0.8));
         const double a1 = dolce(t, 0.8, 1.2), a2 = dolce(t, 1.3, 1.7);
         if (a1 > 0) {
             const double grande = std::max(1.0, std::min({ w / k / 420, h / k / 420, 1.6 })), s = fra(grande, 1);
@@ -438,7 +432,7 @@ Cartello disegna(int w, int h, int dpi, const Testi &tx, Modo modo, double tScen
             nome(g, fGrande, fra(cx, cx), centroY - hg / 2, a1, a2, 18 * k);
         }
     } else {
-        logoTondo(g, cx, yLogo, logo / 2, 1);
+        disegnaLogo(g, cx, yLogo, logo, w * 0.8, 1);
         nome(g, fNome, cx, yNome, 1, 1, 0);
     }
     if (resto > 0 && !apertura) {

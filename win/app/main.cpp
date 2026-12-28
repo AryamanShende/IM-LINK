@@ -44,7 +44,7 @@ extern "C" {
 namespace {
 
 constexpr wchar_t kTitolo[] = L"STX Link " IML_VERSIONE_W;
-constexpr COLORREF kAccento = RGB(STX_ACCENTO), kGiallo = RGB(0xfe, 0xd4, 0x01), kVerde = RGB(0x32, 0xd7, 0x4b), kRosso = RGB(0xff, 0x45, 0x3a),
+constexpr COLORREF kAccento = kAccentoGdi, kGiallo = RGB(0xfe, 0xd4, 0x01), kVerde = RGB(0x32, 0xd7, 0x4b), kRosso = RGB(0xff, 0x45, 0x3a),
                    kArancio = RGB(0xff, 0x9f, 0x0a), kBianco = RGB(255, 255, 255);
 constexpr UINT kErrore = WM_APP + 1, kFineProva = WM_APP + 2, kImpostaCavo = WM_APP + 3, kEsternoLibero = WM_APP + 4,
                kDirettaFallita = WM_APP + 5;

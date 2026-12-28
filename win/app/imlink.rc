@@ -3,7 +3,7 @@
 
 1 ICON "icona.ico"
 1 RT_MANIFEST "imlink.manifest"
-2 RCDATA "logo.jpg"
+2 RCDATA "logo.png"
 
 VS_VERSION_INFO VERSIONINFO
 FILEVERSION IML_VERSIONE_N

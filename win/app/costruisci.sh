@@ -30,8 +30,8 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 BUILD=$(date +%Y%m%d.%H%M)
 printf '#define IML_BUILD "%s"\n#define IML_BUILD_W L"%s"\n#define IML_BUILD_N %d,%d\n' \
   "$BUILD" "$BUILD" "$((10#${BUILD:4:4}))" "$((10#${BUILD:9:4}))" >"$T/build.h"
-# logo (tondo) dentro l'exe: app/logo.jpg, fatto da icona.py
-cp logo.jpg "$T/logo.jpg"
+# logo dentro l'exe: app/logo.png, fatto da icona.py
+cp logo.png "$T/logo.png"
 $P-windres -c 65001 -I"$T" imlink.rc -O coff -o "$T/imlink.o"
 # stabilizzatore e LUT: stesso codice C di IM-LINK Mac
 $P-gcc -std=c11 -O3 -Wall -c stab.c -o "$T/stab.o"

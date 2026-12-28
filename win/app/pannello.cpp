@@ -11,7 +11,7 @@
 
 namespace {
 
-constexpr COLORREF kAccento = RGB(STX_ACCENTO), kGiallo = RGB(0xfe, 0xd4, 0x01), kSfondo = RGB(23, 23, 23), kControllo = RGB(58, 58, 60),
+constexpr COLORREF kAccento = kAccentoGdi, kGiallo = RGB(0xfe, 0xd4, 0x01), kSfondo = RGB(23, 23, 23), kControllo = RGB(58, 58, 60),
                    kBianco = RGB(255, 255, 255), kSecondario = RGB(152, 152, 157),
                    kSpento = RGB(80, 80, 84), kLinea = RGB(50, 50, 52),
                    kRosso = RGB(0xff, 0x45, 0x3a), kRossoScuro = RGB(140, 0, 0);
