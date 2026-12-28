@@ -451,11 +451,13 @@ void Telefoni::servi(uintptr_t cc) {
     char b[8192];
     const int n = recv(c, b, sizeof b - 1, 0);
     std::string via, extra;
+    bool browser = false;                            // un <img> di un browser o di un programma web (SISNET)
     bool testa = false, prima = false;               // HEAD: solo le intestazioni; OPTIONS: "posso chiedere?"
     if (n > 0) {
         b[n] = 0;
         const std::string r(b);
         extra = permessi(intestazione(r, "origin"));
+        browser = intestazione(r, "sec-fetch-dest") == "image";
         testa = r.rfind("HEAD ", 0) == 0;
         prima = r.rfind("OPTIONS ", 0) == 0;
         const size_t q = r.find(' ');
@@ -471,7 +473,7 @@ void Telefoni::servi(uintptr_t cc) {
     else if (via == "/" || via == "/index.html") rispondi(c, "200 OK", "text/html; charset=utf-8", kPagina);
     else if (via == "/video") {
         const std::string h = "HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=imlink\r\n" + extra +
-                              "Cache-Control: no-cache, no-store, must-revalidate\r\nPragma: no-cache\r\nConnection: close\r\n\r\n" + (testa ? "" : "--imlink\r\n");
+                              "Cache-Control: no-cache, no-store, must-revalidate\r\nPragma: no-cache\r\nConnection: close\r\n\r\n" + (testa ? "" : browser ? "--imlink\r\nContent-Type: image/jpeg\r\n\r\n" : "--imlink\r\n");
         if (mandaTutto(c, h.data(), h.size()) && !testa) {
             clienti_++;
             cambiato();
@@ -500,9 +502,12 @@ void Telefoni::servi(uintptr_t cc) {
                 }
                 // Il separatore va subito dopo l'immagine, non prima della successiva: molti programmi mostrano una
                 // parte solo quando vedono il separatore che la chiude, e resterebbero indietro di un fotogramma.
-                std::string p = "Content-Type: image/jpeg\r\nContent-Length: " + std::to_string(j->size()) + "\r\n\r\n";
+                // Chromium aspetta anche le intestazioni della parte dopo: a lui si mandano subito, senza la misura
+                // (che non si sa ancora e che un <img> non usa).
+                std::string p;
+                if (!browser) p = "Content-Type: image/jpeg\r\nContent-Length: " + std::to_string(j->size()) + "\r\n\r\n";
                 p.append(reinterpret_cast<const char *>(j->data()), j->size());
-                p += "\r\n--imlink\r\n";
+                p += browser ? "\r\n--imlink\r\nContent-Type: image/jpeg\r\n\r\n" : "\r\n--imlink\r\n";
                 if (!mandaTutto(c, p.data(), p.size())) break;
             }
             clienti_--;

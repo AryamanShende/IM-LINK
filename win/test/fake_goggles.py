@@ -14,6 +14,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument('clip'); ap.add_argument('--port', type=int, default=9003)
 ap.add_argument('--url', default='http://127.0.0.1:8080/video'); ap.add_argument('--seconds', type=float, default=20)
 ap.add_argument('--fps', type=float, default=30); ap.add_argument('--save', help='write one received image here')
+ap.add_argument('--log', help='write "frame,milliseconds since 1970" for each frame sent, to compare with a browser')
 ap.add_argument('--no-viewer', action='store_true'); ap.add_argument('--wait', type=float, default=20)
 a = ap.parse_args()
 now = time.perf_counter
@@ -25,7 +26,7 @@ assert len(pos) > 10, 'the clip needs access unit delimiters'
 end = [p + 6 for p in pos[1:]] + [len(data)]
 start = [0] + end[:-1]
 frames = [data[s:e] for s, e in zip(start, end)]
-sent, stop = {}, threading.Event()
+sent, clock, stop = {}, [], threading.Event()
 
 
 def packet(kind, session, seq, body):
@@ -60,7 +61,7 @@ def goggles():
         f = frames[i % len(frames)]
         for k in range(0, len(f), 1400):
             s.sendto(packet(2, session, seq, f[k:k + 1400]), app); seq = (seq + 8) & 0xffff
-        sent.setdefault(i % len(frames), []).append(now())
+        sent.setdefault(i % len(frames), []).append(now()); clock.append((i % len(frames), time.time() * 1e3))
         i += 1; due += 1 / a.fps
 
 
@@ -107,6 +108,7 @@ for t in ts: t.start()
 t0 = now()
 while now() - t0 < a.seconds and not stop.is_set(): time.sleep(.1)
 stop.set(); time.sleep(.3)
+if a.log: open(a.log, 'w').writelines(f'{n},{t:.2f}\n' for n, t in clock)
 if a.no_viewer: raise SystemExit
 whole, bound, seen, size = [], [], [], []
 for j, t1, t2 in got[30:]:                # the first second is start-up
