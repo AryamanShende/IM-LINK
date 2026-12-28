@@ -1,2 +1,4 @@
 mac/terzi/** linguist-vendored
 *.rtf linguist-vendored
+*.sh text eol=lf
+*.py text eol=lf

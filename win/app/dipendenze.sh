@@ -8,7 +8,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 W=$PWD
-export PATH="$W/strumenti/llvm-mingw-20261202-ucrt-macos-universal/bin:$PATH"
+for d in "$W"/strumenti/llvm-mingw*/bin; do [ -d "$d" ] && PATH="$d:$PATH"; done; export PATH
 S=$W/terzi/scaricati
 D=$W/terzi/deps
 controlla() { [ "$(shasum -a 256 "$S/$1" | cut -d' ' -f1)" = "$2" ] || { echo "File assente o diverso: $S/$1"; exit 1; }; }
@@ -28,7 +28,7 @@ make -C "$T/nv-codec-headers-12.1.14.1" PREFIX="$D" install >/dev/null
 
 # libvpl: con mingw la macro wcscpy_s del dispatcher scatta per errore (_MSC_VER assente)
 tar xf "$S/libvpl-2.17.0.tar.gz" -C "$T"
-sed -i '' 's/^#if _MSC_VER < 1400/#if defined(_MSC_VER) \&\& _MSC_VER < 1400/' \
+sed -i.bak 's/^#if _MSC_VER < 1400/#if defined(_MSC_VER) \&\& _MSC_VER < 1400/' \
   "$T/libvpl-2.17.0/libvpl/src/windows/mfx_dispatcher_defs.h"
 cmake -S "$T/libvpl-2.17.0" -B "$T/vpl" -G Ninja -DCMAKE_SYSTEM_NAME=Windows \
   -DCMAKE_C_COMPILER=x86_64-w64-mingw32-clang -DCMAKE_CXX_COMPILER=x86_64-w64-mingw32-clang++ \
@@ -38,7 +38,7 @@ cmake -S "$T/libvpl-2.17.0" -B "$T/vpl" -G Ninja -DCMAKE_SYSTEM_NAME=Windows \
 cmake --build "$T/vpl" -j8 >>"$T/vpl.txt" 2>&1 || { grep -A5 error "$T/vpl.txt" | head -30; exit 1; }
 cmake --install "$T/vpl" >/dev/null
 # libvpl è C++: la sua parte di libreria standard va dentro avcodec, così non serve libc++.dll
-sed -i '' 's/-lvpl /-lvpl -l:libc++.a -l:libunwind.a /' "$D/lib/pkgconfig/vpl.pc"
+sed -i.bak 's/-lvpl /-lvpl -l:libc++.a -l:libunwind.a /' "$D/lib/pkgconfig/vpl.pc"
 cp "$T/libvpl-2.17.0/LICENSE" "$D/libvpl-LICENSE.txt"
 
 # OpenH264: intestazioni e un piccolo "ponte" statico al posto della libreria d'importazione:

@@ -23,7 +23,7 @@ tar xf "$SRC" -C "$T"
 cd "$T/ffmpeg-$V"
 P=x86_64-w64-mingw32-
 ./configure --prefix="$DEST" --enable-cross-compile --target-os=mingw32 --arch=x86_64 \
-  --cross-prefix=$P --cc=${P}clang --cxx=${P}clang++ --host-cc=/usr/bin/clang $ASM \
+  --cross-prefix=$P --cc=${P}clang --cxx=${P}clang++ --host-cc=${HOST_CC:-cc} $ASM \
   --disable-everything --enable-decoder=h264,hevc,mpeg4 --enable-parser=h264,hevc,mpeg4video \
   --enable-mediafoundation --enable-d3d11va --enable-encoder=h264_mf,h264_amf,h264_nvenc,h264_qsv,libopenh264,mpeg4,aac \
   --enable-amf --enable-ffnvcodec --enable-nvenc --enable-libvpl --enable-libopenh264 \

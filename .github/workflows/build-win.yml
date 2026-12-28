@@ -1,0 +1,31 @@
+name: build-win
+on:
+  push:
+    branches-ignore: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build nasm zip xz-utils
+      - name: Get compiler and sources
+        run: |
+          set -euo pipefail
+          mkdir -p win/strumenti mac/terzi/ffmpeg-src
+          curl -fsSL https://github.com/mstorsjo/llvm-mingw/releases/download/20261202/llvm-mingw-20261202-ucrt-ubuntu-22.04-x86_64.tar.xz | tar xJ -C win/strumenti
+          curl -fsSL -o mac/terzi/ffmpeg-src/ffmpeg-8.1.1.tar.xz https://github.com/IMFPV/IM-LINK/releases/download/win-v0.9/ffmpeg-8.1.1.tar.xz
+          curl -fsSL -o win/terzi/scaricati/libvpl-2.17.0.tar.gz https://github.com/intel/libvpl/archive/refs/tags/v2.17.0.tar.gz
+      - name: Build
+        run: bash win/app/costruisci.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-app
+          path: win/IM-LINK Win/
+          if-no-files-found: error
