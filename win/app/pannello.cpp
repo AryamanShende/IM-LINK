@@ -1,5 +1,6 @@
 #include "pannello.h"
 #include "qr.h"
+#include "colori.h"
 #include "diretta.h"
 
 #include <commdlg.h>
@@ -10,7 +11,7 @@
 
 namespace {
 
-constexpr COLORREF kGiallo = RGB(0xfe, 0xd4, 0x01), kSfondo = RGB(23, 23, 23), kControllo = RGB(58, 58, 60),
+constexpr COLORREF kAccento = RGB(STX_ACCENTO), kGiallo = RGB(0xfe, 0xd4, 0x01), kSfondo = RGB(23, 23, 23), kControllo = RGB(58, 58, 60),
                    kBianco = RGB(255, 255, 255), kSecondario = RGB(152, 152, 157),
                    kSpento = RGB(80, 80, 84), kLinea = RGB(50, 50, 52),
                    kRosso = RGB(0xff, 0x45, 0x3a), kRossoScuro = RGB(140, 0, 0);
@@ -429,9 +430,9 @@ Cartello Pannello::disegna(int w, int h, int dpi) {
             const bool sc = aperto && i == std::clamp(imp.scheda, 0, kSchede - 1), su = i == sopra_;
             // come Fianco.swift: riquadro sempre visibile (bianco al 6%), più chiaro col mouse sopra (10%),
             // giallo al 15% con la barretta gialla a sinistra quando la sezione è aperta
-            p.tondo(v, k(16), sc ? RGB(55, 49, 17) : su ? RGB(44, 44, 44) : RGB(34, 34, 34));
-            if (sc) p.tondo({ v.left + k(2), (v.top + v.bottom) / 2 - k(13), v.left + k(5), (v.top + v.bottom) / 2 + k(13) }, k(3), kGiallo);
-            const COLORREF c = sc ? kGiallo : su ? kBianco : RGB(217, 217, 217);
+            p.tondo(v, k(16), sc ? RGB(24, 41, 62) : su ? RGB(44, 44, 44) : RGB(34, 34, 34));
+            if (sc) p.tondo({ v.left + k(2), (v.top + v.bottom) / 2 - k(13), v.left + k(5), (v.top + v.bottom) / 2 + k(13) }, k(3), kAccento);
+            const COLORREF c = sc ? kAccento : su ? kBianco : RGB(217, 217, 217);
             HFONT fi = CreateFontW(-k(16), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe MDL2 Assets");
             HGDIOBJ vf = SelectObject(dc, fi);
             SetTextColor(dc, c);
@@ -483,7 +484,7 @@ Cartello Pannello::disegna(int w, int h, int dpi) {
         primo = false;
         std::wstring m(t);
         CharUpperBuffW(m.data(), DWORD(m.size()));
-        p.testo({ sx, y, sx + interno, y + k(16) }, m, 11, FW_BOLD, kGiallo, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+        p.testo({ sx, y, sx + interno, y + k(16) }, m, 11, FW_BOLD, kAccento, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
         y += k(16) + k(6);
     };
     auto bottone = [&](Id id, RECT r, const std::wstring &t, COLORREF sfondo, int peso = FW_SEMIBOLD, const wchar_t *aiuto = nullptr) {
@@ -517,7 +518,7 @@ Cartello Pannello::disegna(int w, int h, int dpi) {
         RECT r = { x0, y, x1, y + a };
         const bool on = zona(id, casella, r, aiuto);
         RECT b = { x0, y + (a - q) / 2, x0 + q, y + (a - q) / 2 + q };
-        p.tondo(b, k(5), v ? (on ? kGiallo : kSpento) : kControllo);
+        p.tondo(b, k(5), v ? (on ? kAccento : kSpento) : kControllo);
         if (v) p.testo(b, L"✓", 11, FW_BOLD, RGB(20, 20, 20), DT_SINGLELINE | DT_VCENTER | DT_CENTER);
         p.testo({ x0 + q + k(8), y, x1, y + a }, t, 12, FW_NORMAL, on ? kBianco : kSpento, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
     };
@@ -537,7 +538,7 @@ Cartello Pannello::disegna(int w, int h, int dpi) {
         const int px0 = r.left + m, px1 = r.right - m;
         const int pos = px0 + int(std::lround((v - mn) / (mx - mn) * (px1 - px0)));
         p.tondo({ px0, cy - k(2), px1, cy + k(2) }, k(4), kControllo);
-        p.tondo({ px0, cy - k(2), pos, cy + k(2) }, k(4), on ? kGiallo : kSpento);
+        p.tondo({ px0, cy - k(2), pos, cy + k(2) }, k(4), on ? kAccento : kSpento);
         HBRUSH bb = CreateSolidBrush(on ? kBianco : kSpento);
         HGDIOBJ vb = SelectObject(dc, bb), vp = SelectObject(dc, GetStockObject(NULL_PEN));
         Ellipse(dc, pos - m, cy - m, pos + m + 1, cy + m + 1);

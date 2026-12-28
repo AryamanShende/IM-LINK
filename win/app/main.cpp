@@ -20,6 +20,7 @@
 #include "attesa.h"
 #include "avvisi.h"
 #include "chiavi.h"
+#include "colori.h"
 #include "decoder.h"
 #include "diretta.h"
 #include "impostazioni.h"
@@ -43,7 +44,7 @@ extern "C" {
 namespace {
 
 constexpr wchar_t kTitolo[] = L"STX Link " IML_VERSIONE_W;
-constexpr COLORREF kGiallo = RGB(0xfe, 0xd4, 0x01), kVerde = RGB(0x32, 0xd7, 0x4b), kRosso = RGB(0xff, 0x45, 0x3a),
+constexpr COLORREF kAccento = RGB(STX_ACCENTO), kGiallo = RGB(0xfe, 0xd4, 0x01), kVerde = RGB(0x32, 0xd7, 0x4b), kRosso = RGB(0xff, 0x45, 0x3a),
                    kArancio = RGB(0xff, 0x9f, 0x0a), kBianco = RGB(255, 255, 255);
 constexpr UINT kErrore = WM_APP + 1, kFineProva = WM_APP + 2, kImpostaCavo = WM_APP + 3, kEsternoLibero = WM_APP + 4,
                kDirettaFallita = WM_APP + 5;
@@ -550,7 +551,7 @@ void disegno(Ricevitore *rx) {
                     swprintf(t, 96, L"REPLAY %.0fs%ls", rp, rp >= 29 ? L" READY" : L"");
                     q.ad.push_back({ t, grigio });
                 }
-                if (lento) q.ad.push_back({ L"SLOW-MO", kGiallo });
+                if (lento) q.ad.push_back({ L"SLOW-MO", kAccento });
                 if (video) {
                     swprintf(t, 96, L"%.1f Mb/s", mbit);
                     q.bs.push_back({ t, kBianco });
@@ -567,7 +568,7 @@ void disegno(Ricevitore *rx) {
                 r.w = area.right; r.h = h; r.dpi = dpi;
                 r.rawAlto = q.as; r.pallino = q.pallino; r.rawBasso = q.bs;
                 r.avviso = avv;
-                if (lento) { r.tally = L"SLOW-MO"; r.tallyFondo = kGiallo; r.tallyTesto = RGB(0, 0, 0); r.bordo = true; r.bordoOut = ds.inOnda ? kRosso : kGiallo; }
+                if (lento) { r.tally = L"SLOW-MO"; r.tallyFondo = kAccento; r.tallyTesto = RGB(0, 0, 0); r.bordo = true; r.bordoOut = ds.inOnda ? kRosso : kAccento; }
                 else if (ds.inOnda) { r.tally = L"ON AIR"; r.tallyFondo = kRosso; r.tallyTesto = kBianco; r.bordo = true; r.bordoOut = kRosso; }
                 else if (rec) { r.tally = L"REC"; r.tallyFondo = kRosso; r.tallyTesto = kBianco; }
                 else { r.tally = L"PROGRAM"; r.tallyFondo = RGB(0, 0, 0); r.tallyAlfa = 153; r.tallyTesto = RGB(191, 191, 191); }
@@ -584,7 +585,7 @@ void disegno(Ricevitore *rx) {
                 tp.stato = imp.replay ? t : L"off (Record tab)";
                 int fpsR = g_regU.fpsReplay();
                 if (fpsR <= 0) fpsR = int(fps + 0.5);
-                tl.nome = L"SLOW-MO"; tl.tasto = L"M"; tl.abilitato = imp.replay; tl.luce = lento; tl.acceso = kGiallo;
+                tl.nome = L"SLOW-MO"; tl.tasto = L"M"; tl.abilitato = imp.replay; tl.luce = lento; tl.acceso = kAccento;
                 swprintf(t, 160, L"last %.0f s \u00B7 %.0f\u00D7", imp.slowmoSec, Rallenty::fattore(fpsR, imp.slowmo4x));
                 tl.stato = lento ? L"\u25B6 playing \u00B7 M = back to live" : t;
                 tv.nome = ds.attiva ? L"\u25A0 END LIVE" : L"LIVE"; tv.tasto = L"L"; tv.luce = ds.attiva; tv.acceso = kArancio;
@@ -1151,14 +1152,14 @@ void aggiornaComandi() {
     v.push_back({ cRec, rec ? L"\u25A0 Stop" : L"\u25CF Rec", L"R", L"Start/stop recording", rec ? kRosso : kBianco });
     v.push_back({ cReplay, L"Replay", L"S", L"Save the last seconds (10, 20, 30 or 60: pick it on the Regia strip)", kBianco, rp });
     v.push_back({ cLento, lento ? L"\u25A0 Live" : L"Slow-mo", L"M",
-                  L"Slow-motion replay of the last seconds (length: left edge of the yellow box in Regia). Press again to go back to live.",
-                  lento ? kGiallo : kBianco, rp || lento });
+                  L"Slow-motion replay of the last seconds (length: left edge of the blue box in Regia). Press again to go back to live.",
+                  lento ? kAccento : kBianco, rp || lento });
     v.push_back({ cLive, dir ? L"\u25A0 End live" : L"Live", L"L", L"Go live / end live (set it up in the Live tab)", dir ? kArancio : kBianco, true, true });
     v.push_back({ cVista, g_pan.imp.mostraUscita ? L"Output" : L"Raw", L"U",
                   L"What the window shows. Fly with Raw: it has the lowest delay. Output is what OBS, recording and replay get." });
     if (g_pan.imp.finestra == 0)
         v.push_back({ cRegia, L"Regia", L"W", L"Switch to Regia: Raw and Output side by side, replay strip, big buttons" });
-    v.push_back({ cPannello, L"\u2699", L"Tab", L"Settings", g_barra ? kGiallo : kBianco, true, true });
+    v.push_back({ cPannello, L"\u2699", L"Tab", L"Settings", g_barra ? kAccento : kBianco, true, true });
     if (v == g_voci && g_barraDpi == g_dpi) return;
     g_voci = v; g_barraDpi = g_dpi;
     g_barraFatta = osd::disegnaBarra(v, g_dpi);

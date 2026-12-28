@@ -1,6 +1,7 @@
 // OSD e barra comandi, come mac/app/main.swift (Vista.righe, BottoneOSD): monospace bianco con ombra nera,
 // la prima riga più grande; barra semitrasparente con i pulsanti e il loro tasto.
 #include "osd.h"
+#include "colori.h"
 #include <algorithm>
 #include <cstring>
 #include "osdgdi.h"
@@ -107,8 +108,8 @@ Cartello disegna(const Dati &d) {
             g.MeasureString(d.avviso.c_str(), INT(d.avviso.size()), &f, PointF(0, 0), &m);
             const float w = std::min(m.Width + 24 * k, float(d.w) - 28 * k), h = 26 * k;
             RectF r((float(d.w) - w) / 2, 36 * k, w, h);
-            SolidBrush giallo(Color(255, 0xfe, 0xd4, 0x01)), nero(Color(255, 0, 0, 0));
-            g.FillRectangle(&giallo, r);
+            SolidBrush accento(Color(255, STX_ACCENTO)), nero(Color(255, 0, 0, 0));
+            g.FillRectangle(&accento, r);
             g.DrawString(d.avviso.c_str(), INT(d.avviso.size()), &f, r, &sf, &nero);
         }
     }

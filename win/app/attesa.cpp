@@ -1,6 +1,7 @@
 // Schermata d'attesa e apertura: stessi disegni e tempi di mac/app/Animazione.swift e Apertura.swift.
 // Le coordinate della scena sono quelle del Mac (440×170, y verso l'alto): una matrice le capovolge.
 #include "attesa.h"
+#include "colori.h"
 #include <algorithm>
 #include <cmath>
 namespace Gdiplus { using std::min; using std::max; }
@@ -50,7 +51,7 @@ struct Pennello {
     }
 };
 
-const double kG[3] = { 0xfe / 255.0, 0xd4 / 255.0, 0x01 / 255.0 };   // giallo IMFPV
+const double kG[3] = { 0x5a / 255.0, 0xa7 / 255.0, 0xff / 255.0 };   // STX_ACCENTO
 
 GraphicsPath *rettangoloTondo(double x, double y, double w, double h, double r) {
     auto *p = new GraphicsPath();
@@ -327,11 +328,11 @@ void testoA(Graphics &g, const wchar_t *s, const Font &f, double x, double y, Co
     g.DrawString(s, -1, &f, PointF(REAL(x), REAL(y)), &sf, &b);
 }
 
-/// "STX" giallo e " Link" bianco; a2: trasparenza e scorrimento di " Link" (apertura).
+/// "STX" azzurro e " Link" bianco; a2: trasparenza e scorrimento di " Link" (apertura).
 void nome(Graphics &g, const Font &f, double cx, double top, double a1, double a2, double scivola) {
     const SizeF l1 = misura(g, L"STX", f), l2 = misura(g, L" Link", f);
     const double x = cx - (l1.Width + l2.Width * a2) * 0.5;
-    testoA(g, L"STX", f, x, top + scivola * (1 - a1), Color(BYTE(255 * a1), 0xfe, 0xd4, 0x01));
+    testoA(g, L"STX", f, x, top + scivola * (1 - a1), Color(BYTE(255 * a1), STX_ACCENTO));
     if (a2 > 0) testoA(g, L" Link", f, x + l1.Width + 40 * (1 - a2) * (f.GetSize() / 34), top, Color(BYTE(255 * a2), 255, 255, 255));
 }
 
@@ -459,8 +460,8 @@ Cartello disegna(int w, int h, int dpi, const Testi &tx, Modo modo, double tScen
     // in fondo: avviso del momento e tasti
     if (!tx.avviso.empty()) {
         Font fAvv(&semi, REAL(14 * k), fTitolo.GetStyle(), UnitPixel);
-        SolidBrush giallo(Color(255, 0xfe, 0xd4, 0x01));
-        g.DrawString(tx.avviso.c_str(), -1, &fAvv, RectF(0, REAL(h - 58 * k), REAL(w), REAL(24 * k)), &centro, &giallo);
+        SolidBrush accento(Color(255, STX_ACCENTO));
+        g.DrawString(tx.avviso.c_str(), -1, &fAvv, RectF(0, REAL(h - 58 * k), REAL(w), REAL(24 * k)), &centro, &accento);
     }
     SolidBrush grigioT(Color(255, 160, 160, 160));
     g.DrawString(tx.tasti.c_str(), -1, &fTasti, RectF(0, REAL(h - 26 * k), REAL(w), REAL(22 * k)), &centro, &grigioT);

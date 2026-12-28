@@ -1,5 +1,6 @@
 // Vista Regia, come mac/app/Regia.swift (MonitorRegia, Miniature, StrisciaReplay, TastoRegia, Regia).
 #include "regia.h"
+#include "colori.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -16,7 +17,7 @@ using namespace osd::gdi;
 namespace regia {
 namespace {
 
-const Color kGiallo(255, 0xfe, 0xd4, 0x01);
+const Color kAccento(255, STX_ACCENTO), kGiallo(255, 0xfe, 0xd4, 0x01);
 Color grigio(int v, BYTE a = 255) { return Color(a, BYTE(v), BYTE(v), BYTE(v)); }
 
 void tondo(GraphicsPath &p, RectF r, float raggio) {
@@ -140,9 +141,9 @@ const wchar_t *aiutoTasto(int i) {
     static const wchar_t *t[5] = {
         L"Start/stop recording",
         L"Save the last 10, 20, 30 or 60 seconds: pick it with the buttons on the strip. Shift+S (or SAVE CLIP on the strip) "
-        L"saves only the yellow box, at normal speed.",
+        L"saves only the blue box, at normal speed.",
         L"Slow-motion replay of the last seconds. Click or drag on the strip above to start from another point; drag the left "
-        L"edge of the yellow box to change the length.",
+        L"edge of the blue box to change the length.",
         L"Go live / end live (set it up in the Live tab)",
         L"Live stream audio: microphone and music",
     };
@@ -243,8 +244,8 @@ Cartello disegna(const Dati &d, const Posti &p) {
             const RectF m = misura(g, d.avviso, f);
             const float w = std::min(m.Width + 24 * k, float(d.w) - 28 * k), h = 26 * k;
             RectF r((float(d.w) - w) / 2, float(p.raw.top) + 36 * k, w, h);
-            SolidBrush giallo(kGiallo), nero(Color(255, 0, 0, 0));
-            g.FillRectangle(&giallo, r);
+            SolidBrush accento(kAccento), nero(Color(255, 0, 0, 0));
+            g.FillRectangle(&accento, r);
             g.DrawString(d.avviso.c_str(), INT(d.avviso.size()), &f, r, &sf, &nero);
         }
     }
@@ -352,9 +353,9 @@ const wchar_t *Striscia::aiuto(int xx, int yy) const {
         if (dentro(z.second, xx, yy, 0)) return L"Zoom of the strip, and how many seconds S saves (10, 20, 30 or 60)";
     for (const auto &f : fattR_)
         if (dentro(f.second, xx, yy, 0)) return L"Slow-mo speed: at 100 fps the video can go 4\u00D7 slower and stay smooth";
-    if (dentro(clipR_, xx, yy, 0)) return L"Save only the yellow box, at normal speed (Shift+S)";
+    if (dentro(clipR_, xx, yy, 0)) return L"Save only the blue box, at normal speed (Shift+S)";
     if (yy > barra_.top - px(16))
-        return L"Click or drag: slow-mo from that point. Drag the left edge of the yellow box: length (2\u201330 s). "
+        return L"Click or drag: slow-mo from that point. Drag the left edge of the blue box: length (2\u201330 s). "
                L"B marks a moment: click the white flag for slow-mo, drag it to move it, right-click removes it. Mouse wheel: zoom.";
     return nullptr;
 }
@@ -390,7 +391,7 @@ Cartello Striscia::disegna(int w, int h, int dpi, const Miniature &mini, double 
                 const RECT r = { LONG(x0), px(5), LONG(x0 + tw + 10 * k), px(5) + px(17) };
                 dove.push_back({ v, r });
                 const bool su = std::fabs(v - scelta) < 0.5;
-                riempi(g, rf(r), 4 * k, su ? kGiallo : grigio(51));
+                riempi(g, rf(r), 4 * k, su ? kAccento : grigio(51));
                 scrivi(g, t, piccolo, float(r.left) + 5 * k, float(r.top) + 1.5f * k, su ? Color(255, 0, 0, 0) : grigio(179));
                 x0 += tw + 14 * k;
             }
@@ -402,7 +403,7 @@ Cartello Striscia::disegna(int w, int h, int dpi, const Miniature &mini, double 
             const std::wstring t = L"SAVE CLIP Shift+S";
             const float tw = misura(g, t, piccolo).Width;
             clipR_ = { LONG(x0), px(5), LONG(x0 + tw + 12 * k), px(5) + px(17) };
-            const Color c = durata >= 2 ? kGiallo : Color(89, 0xfe, 0xd4, 0x01);
+            const Color c = durata >= 2 ? kAccento : Color(89, STX_ACCENTO);
             RectF r = rf(clipR_);
             r.Inflate(-0.5f, -0.5f);
             orla(g, r, 4 * k, c, 1);
@@ -423,7 +424,7 @@ Cartello Striscia::disegna(int w, int h, int dpi, const Miniature &mini, double 
             for (const std::wstring &n : note) {
                 const float nw = misura(g, n, fNota).Width;
                 if (nw < float(w) - 1 - 20 * k - float(clipR_.right)) {
-                    scrivi(g, n, fNota, float(w) - 11 * k - nw, 7 * k, attivo ? kGiallo : grigio(128));
+                    scrivi(g, n, fNota, float(w) - 11 * k - nw, 7 * k, attivo ? kAccento : grigio(128));
                     break;
                 }
             }
@@ -473,9 +474,9 @@ Cartello Striscia::disegna(int w, int h, int dpi, const Miniature &mini, double 
             GraphicsState s = g.Save();
             g.SetClip(RectF(br.X - 4 * k, 0, br.Width + 8 * k, float(h)));
             const RectF sel(float(x(scelto)), br.Y - 3 * k, float(lungo / vista * bw), br.Height + 6 * k);
-            riempi(g, sel, 3 * k, Color(attivo ? 77 : 38, 0xfe, 0xd4, 0x01));
-            orla(g, sel, 3 * k, kGiallo, 2 * k);
-            riempi(g, RectF(sel.X - 3 * k, sel.Y + sel.Height / 2 - 9 * k, 6 * k, 18 * k), 2 * k, kGiallo);
+            riempi(g, sel, 3 * k, Color(attivo ? 77 : 38, STX_ACCENTO));
+            orla(g, sel, 3 * k, kAccento, 2 * k);
+            riempi(g, RectF(sel.X - 3 * k, sel.Y + sel.Height / 2 - 9 * k, 6 * k, 18 * k), 2 * k, kAccento);
             g.Restore(s);
         }
         // segnalini bianchi: linea sulla barra e bandierina sopra

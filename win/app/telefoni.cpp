@@ -24,7 +24,7 @@ const char kPagina[] = R"(<!DOCTYPE html>
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#000000">
 <title>STX Link live</title>
 <style>
-html,body{margin:0;height:100%;background:#000;color:#fed401;font:600 14px -apple-system,system-ui,sans-serif;overflow:hidden}
+html,body{margin:0;height:100%;background:#000;color:#5aa7ff;font:600 14px -apple-system,system-ui,sans-serif;overflow:hidden}
 #v{position:fixed;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
 #s{position:fixed;left:0;right:0;top:45%;text-align:center;opacity:.9}
 #b{position:fixed;left:12px;top:calc(env(safe-area-inset-top) + 10px);font-size:12px;letter-spacing:.08em;opacity:.75;pointer-events:none}
