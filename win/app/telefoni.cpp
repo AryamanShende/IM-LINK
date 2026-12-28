@@ -14,7 +14,7 @@ extern "C" {
 
 namespace {
 constexpr int kPortaBase = Telefoni::kPorta;
-constexpr int kLarghezza = 1280;
+constexpr int kLarghezza = 1920;                         // di fatto la misura originale: ridurre costa più che codificare tutto
 constexpr double kFpsMax = 60, kQualita = 0.75;          // 60: il video a 30 fps passa tutto anche se arriva un po' irregolare
 
 /// Pagina per il telefono: video a tutto schermo, si ricollega da sola se il PC sparisce un momento (come il Mac).
