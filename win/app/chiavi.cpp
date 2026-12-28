@@ -3,7 +3,7 @@
 #include <wincred.h>
 
 namespace {
-std::wstring nome(const std::wstring &servizio) { return L"IM-LINK Win live/" + servizio; }
+std::wstring nome(const std::wstring &servizio) { return L"STX Link live/" + servizio; }
 }
 
 std::string chiavi::leggi(const std::wstring &servizio) {

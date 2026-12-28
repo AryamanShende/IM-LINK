@@ -83,6 +83,6 @@ private:
     Stato st_;
 };
 
-/// Percorso nuovo in Video\IM-LINK Win (UTF-8), es. "originale_2026-12-13_10-00-00.mp4"; vuoto se manca la cartella.
+/// Percorso nuovo in Video\STX Link (UTF-8), es. "originale_2026-12-13_10-00-00.mp4"; vuoto se manca la cartella.
 std::string nomeFileVideo(const char *prefisso);
 std::wstring soloNomeFile(const std::string &percorso);

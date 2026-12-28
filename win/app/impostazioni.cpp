@@ -31,7 +31,7 @@ std::wstring Impostazioni::cartella() {
     std::wstring d;
     if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, KF_FLAG_CREATE, nullptr, &p))) d = p;
     CoTaskMemFree(p);
-    d += L"\\IM-LINK Win";
+    d += L"\\STX Link";
     CreateDirectoryW(d.c_str(), nullptr);
     return d;
 }
@@ -51,23 +51,8 @@ Impostazioni Impostazioni::carica() {
     fclose(f);
     auto num = [&](const char *k, double d) { auto x = v.find(k); return x == v.end() ? d : std::atof(x->second.c_str()); };
     auto txt = [&](const char *k) { auto x = v.find(k); return x == v.end() ? std::wstring() : largo(x->second); };
-    i.stab = int(limita(num("stab", 0), 0, 2));
-    i.intensita = limita(num("intensita", 0.5), 0, 1);
-    i.fisheye = num("fisheye", 0) != 0;
-    i.campoLente = limita(num("campoLente", 155), 120, 175);
-    i.zoom = limita(num("zoom", 1), 1, 2);
-    i.formato = int(limita(num("formato", 0), 0, 3));
-    i.inquadratura = limita(num("inquadratura", 0), -1, 1);
-    i.logo = num("logo", 0) != 0;
-    i.logoMio = num("logoMio", 0) != 0;
-    i.logoFile = txt("logoFile"); i.logoNome = txt("logoNome");
-    i.logoDim = limita(num("logoDim", 1), 0.5, 2);
-    i.angoloLogo = int(limita(num("angoloLogo", 1), 0, 3));
-    i.luminosita = limita(num("luminosita", 0), -1, 1);
-    i.contrasto = limita(num("contrasto", 1), 0, 2);
-    i.saturazione = limita(num("saturazione", 1), 0, 2);
-    i.lut = txt("lut");
-    i.lutForza = limita(num("lutForza", 1), 0, 1);
+    // Image e Color non ci sono in questa versione: stabilizzazione, lente, zoom, colore, LUT e logo restano ai valori
+    // neutri di Impostazioni, qualunque cosa ci sia nel file.
     i.registra = int(limita(num("registra", 0), 0, 3));
     i.replay = num("replay", 1) != 0;
     i.mostraUscita = num("mostraUscita", 0) != 0;
@@ -83,12 +68,11 @@ Impostazioni Impostazioni::carica() {
     i.musica = txt("musica");
     i.musicaVol = limita(num("musicaVol", 0.3), 0, 1);
     i.pannello = num("pannello", 0) != 0;
-    // sezioni come IM-LINK Mac dal 24 dic 2026: 0 Source, 1 Image, 2 Color, 3 Record, 4 Live, 5 Phones, 6 Output. Chi aveva le
-    // vecchie schede (0 Source, 1 Record, 2 Live, 3 Image, 4 Output) ritrova la stessa.
-    {
-        static const int daVecchia[5] = { 0, 3, 4, 1, 6 };
-        i.scheda = v.count("sezione") ? int(limita(num("sezione", 0), 0, 6)) : daVecchia[int(limita(num("scheda", 0), 0, 4))];
-    }
+    // sezioni: 0 Source, 3 Record, 4 Live, 5 Share, 6 Output (1 Image e 2 Color tolte)
+    i.scheda = int(limita(num("sezione", 0), 0, 6));
+    if (i.scheda == 1 || i.scheda == 2) i.scheda = 0;
+    i.condividi = num("condividi", 1) != 0;
+    i.condividiRete = num("condividiRete", 0) != 0;
     i.osd = num("osd", 1) != 0;
     i.finestra = int(limita(num("finestra", 0), 0, 2));
     i.regia = num("regia", 0) != 0;
@@ -103,12 +87,7 @@ void Impostazioni::salva() const {
     const std::wstring nome = cartella() + L"\\settings.ini";
     FILE *f = _wfopen((nome + L".tmp").c_str(), L"wb");
     if (!f) return;
-    fprintf(f, "stab=%d\nintensita=%.4f\nfisheye=%d\ncampoLente=%.0f\nzoom=%.2f\nformato=%d\ninquadratura=%.4f\n",
-            stab, intensita, fisheye, campoLente, zoom, formato, inquadratura);
-    fprintf(f, "logo=%d\nlogoMio=%d\nlogoFile=%s\nlogoNome=%s\nlogoDim=%.2f\nangoloLogo=%d\n",
-            logo, logoMio, utf8(logoFile).c_str(), utf8(logoNome).c_str(), logoDim, angoloLogo);
-    fprintf(f, "luminosita=%.2f\ncontrasto=%.2f\nsaturazione=%.2f\nlut=%s\nlutForza=%.4f\n",
-            luminosita, contrasto, saturazione, utf8(lut).c_str(), lutForza);
+    fprintf(f, "condividi=%d\ncondividiRete=%d\n", condividi, condividiRete);
     fprintf(f, "registra=%d\nreplay=%d\nmostraUscita=%d\n", registra, replay, mostraUscita);
     fprintf(f, "obs=%d\nhdmiSchermo=%s\nhdmiUscita=%d\n", obs, utf8(hdmiSchermo).c_str(), hdmiUscita);
     fprintf(f, "servizio=%d\nkbit=%d\nserverMio=%s\nmic=%s\nmicVol=%.2f\nmusica=%s\nmusicaVol=%.2f\n", servizio, kbit,

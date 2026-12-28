@@ -27,27 +27,6 @@ struct Penna {
         SelectObject(dc, v);
         DeleteObject(f);
     }
-    /// Testo centrato con la tazza ☕ in fondo: Segoe UI non ce l'ha, la tazza si disegna con Segoe UI Emoji (Windows 8.1 e dopo).
-    void testoTazza(RECT r, const std::wstring &t, int pt, int peso, COLORREF c) const {
-        HFONT f = CreateFontW(-k(pt), 0, 0, 0, peso, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
-        HFONT e = CreateFontW(-k(pt), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI Emoji");
-        const std::wstring tazza = L"\u2615";
-        SIZE a = {}, b = {};
-        HGDIOBJ v = SelectObject(dc, f);
-        GetTextExtentPoint32W(dc, t.c_str(), int(t.size()), &a);
-        SelectObject(dc, e);
-        GetTextExtentPoint32W(dc, tazza.c_str(), 1, &b);
-        const int x0 = (r.left + r.right - a.cx - k(5) - b.cx) / 2;
-        SetTextColor(dc, c);
-        RECT rt = { x0 + a.cx + k(5), r.top, r.right, r.bottom };
-        DrawTextW(dc, tazza.c_str(), 1, &rt, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
-        SelectObject(dc, f);
-        RECT rs = { x0, r.top, x0 + a.cx + k(2), r.bottom };
-        DrawTextW(dc, t.c_str(), -1, &rs, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
-        SelectObject(dc, v);
-        DeleteObject(f);
-        DeleteObject(e);
-    }
     int altezzaTesto(int w, const std::wstring &t, int pt) const {
         RECT r = { 0, 0, w, 0 };
         HFONT f = CreateFontW(-k(pt), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
@@ -84,6 +63,7 @@ bool Pannello::attivo(Id id) const {
     case kServizio: case kQualita: case kChiave: case kFormato: return !inDiretta;   // non si cambiano in onda
     case kMicVol: return !imp.mic.empty();
     case kMusicaVol: return !imp.musica.empty();
+    case kCondividiRete: return imp.condividi;
     default: return true;
     }
 }
@@ -126,7 +106,7 @@ void Pannello::metti(Id id, double v) {
 
 std::vector<std::wstring> Pannello::voci(Id id) const {
     switch (id) {
-    case kRegistra: return { L"Output (as set here)", L"Original from goggles", L"Both (two files)", L"Whole window (with panel)" };
+    case kRegistra: return { L"Output (4:3)", L"Original from goggles", L"Both (two files)", L"Whole window (with panel)" };
     case kStab: return { L"Off", L"Instant (no delay)", L"Smooth (+0.1–0.2 s)" };
     case kFormato: return { nomeFormato(0), nomeFormato(1), nomeFormato(2), nomeFormato(3) };
     case kAngolo: return { L"Top left", L"Top right", L"Bottom left", L"Bottom right" };
@@ -136,7 +116,7 @@ std::vector<std::wstring> Pannello::voci(Id id) const {
         v.push_back(L"Choose .cube file…");
         return v;
     }
-    case kHdmiSorgente: return { L"Output (clean, as set here)", L"Raw video (lowest delay)" };
+    case kHdmiSorgente: return { L"Output (clean, 4:3)", L"Raw video (lowest delay)" };
     case kFinestra: return { L"OSD and Regia (W switches)", L"OSD only", L"Regia only" };
     // come il Mac (21 dic 2026): modello dei goggles · sorgente. La scelta si salva coi flag, non col nome.
     case kSorgente: return { L"G3 \u00B7 DJI liveview" };   // Lite (Ivan, 26 dic 2026): solo Goggles 3 di serie
@@ -292,7 +272,7 @@ void Pannello::cursoreA(const Zona &z, int x) {
 }
 
 const wchar_t *const *Pannello::nomiSchede() {
-    static const wchar_t *const n[kSchede] = { L"Source", L"Image", L"Color", L"Record", L"Live", L"Phones", L"Output" };
+    static const wchar_t *const n[kSchede] = { L"Source", L"Image", L"Color", L"Record", L"Live", L"Share", L"Output" };
     return n;
 }
 
@@ -301,7 +281,7 @@ namespace {
 const wchar_t *const kIcone[Pannello::kSchede] = { L"\uE88E", L"\uE722", L"\uE9E9", L"\uE7C8", L"\uEC05", L"\uED14", L"\uE7F4" };
 const wchar_t *const kAiutiSezioni[Pannello::kSchede] = {
     L"Where the video comes from", L"Stabilization, lens, zoom and format", L"Color, LUT and logo",
-    L"What gets recorded, replay and recordings folder", L"Live streaming, microphone and music", L"Share the video to phones with a QR code", L"Window layout, OBS and second screen",
+    L"What gets recorded, replay and recordings folder", L"Live streaming, microphone and music", L"Share the video with programs on this PC and with phones", L"Window layout, OBS and second screen",
 };
 }  // namespace
 
@@ -368,10 +348,9 @@ int Pannello::mouse(HWND f, UINT msg, int x, int y, int ruota) {
             return cambiate;
         case casella:
             if (z.id == kReplay) imp.replay = !imp.replay;
-            if (z.id == kFish) imp.fisheye = !imp.fisheye;
-            if (z.id == kLogo) imp.logo = !imp.logo;
             if (z.id == kObs) imp.obs = !imp.obs;
-            if (z.id == kCondividi) return telefoni;
+            if (z.id == kCondividi) { imp.condividi = !imp.condividi; return telefoni; }
+            if (z.id == kCondividiRete) { imp.condividiRete = !imp.condividiRete; return telefoni; }
             return cambiate;
         case tendina: {
             const std::vector<std::wstring> v = voci(z.id);
@@ -399,7 +378,6 @@ int Pannello::mouse(HWND f, UINT msg, int x, int y, int ruota) {
             case kLogoScegli: return Azione(scegli(f, kLogoImg, int(voci(kLogoImg).size()) - 1) | ridisegna);
             case kIntero: return intero;
             case kCartella: return cartella;
-            case kSupporto: ShellExecuteW(f, L"open", L"https://buymeacoffee.com/imfpv", nullptr, nullptr, SW_SHOWNORMAL); return nulla;
             case kRaw: imp.mostraUscita = false; return cambiate;
             case kOut: imp.mostraUscita = true; return cambiate;
             case kAzzera: imp.luminosita = 0; imp.contrasto = 1; imp.saturazione = 1; return cambiate;
@@ -443,8 +421,9 @@ Cartello Pannello::disegna(int w, int h, int dpi) {
         HBRUSH b3 = CreateSolidBrush(RGB(44, 44, 44));
         FillRect(dc, &bordoF, b3);
         DeleteObject(b3);
-        for (int i = 0; i < kSchede; i++) {
-            const int vx = w + (wf - k(54)) / 2, vy = k(10) + i * (k(46) + k(4));
+        for (int i = 0, posto = 0; i < kSchede; i++) {
+            if (!visibile(i)) { schede_[i] = {}; continue; }
+            const int vx = w + (wf - k(54)) / 2, vy = k(10) + posto++ * (k(46) + k(4));
             const RECT v = { vx, vy, vx + k(54), vy + k(46) };
             schede_[i] = v;
             const bool sc = aperto && i == std::clamp(imp.scheda, 0, kSchede - 1), su = i == sopra_;
@@ -576,26 +555,23 @@ Cartello Pannello::disegna(int w, int h, int dpi) {
         gruppo(L"Video source");
         rigaTendina(L"Video from", kSorgente, L"G3 \u00B7 DJI liveview: DJI Goggles 3, stock, about 10 Mbit/s, on Wi-Fi or USB-C."
                                               );
-        // come IM-LINK Mac (menu e finestra About): solo se l'utente lo preme, niente che si apra da solo
-        gruppo(L"Support");
-        p.testo({ sx, y, sx + interno, y + k(48) }, L"IM-LINK is free, but new goggles to test cost money. If you like it, you can buy me a coffee.", 12, FW_NORMAL, kSecondario, DT_WORDBREAK);
-        y += k(48) + k(4);
+        gruppo(L"About");
         {
-            const RECT r = { sx, y, sx + interno, y + k(26) };
-            bottone(kSupporto, r, L"", kControllo, FW_NORMAL, L"Opens buymeacoffee.com/imfpv in your browser.");
-            p.testoTazza(r, L"Support IM-LINK", 12, FW_NORMAL, kBianco);
+            const std::wstring s = L"STX Link is a modified version of IM-LINK by IMFPV (Ivan Mol\u00E8), used under the MIT licence.";
+            const int a = p.altezzaTesto(interno, s, 12) + k(4);
+            p.testo({ sx, y, sx + interno, y + a }, s, 12, FW_NORMAL, kSecondario, DT_WORDBREAK);
+            y += a + k(7);
         }
-        y += k(26) + k(7);
         break;
     case 3:                                          // Record
         gruppo(L"Recording");
-        rigaTendina(L"R records", kRegistra, L"What the R key records. Output = the video as set in Image, the same that OBS and "
+        rigaTendina(L"R records", kRegistra, L"What the R key records. Output = the same video that OBS and "
                                              L"the live stream get.");
         gruppo(L"Replay");
         rigaCasella(kReplay, L"Keep the last 60 s (S saves, M slow-mo)", imp.replay,
                     L"Keeps the last 60 seconds in memory: S saves them, M replays the last seconds in slow motion.");
         bottone(kCartella, { sx, y, sx + k(170), y + k(24) }, L"Open recordings folder", kControllo, FW_NORMAL,
-                L"Videos › IM-LINK Win: recordings, replays, clips and reels.");
+                L"Videos › STX Link: recordings, replays, clips and reels.");
         y += k(24) + k(7);
         break;
     case 4:                                          // Live
@@ -634,85 +610,49 @@ Cartello Pannello::disegna(int w, int h, int dpi) {
             y += a + k(7);
         }
         break;
-    case 1:                                          // Image
-        gruppo(L"Stabilization");
-        rigaTendina(L"Mode", kStab, L"Instant adds no delay. Smooth is steadier but reaches OBS up to 0.2 s later.");
-        rigaCursore(L"Strength", kIntensita, L"%.0f%%", 100, L"More strength = more crop = bigger shakes corrected.");
-        gruppo(L"Lens and framing");
-        rigaCasella(kFish, L"Correct the lens (fisheye)", imp.fisheye,
-                    L"Straightens fisheye video. The DJI liveview is already straight: usually leave it off.");
-        rigaCursore(L"Lens FOV", kCampo, L"%.0f°", 1);
-        rigaCursore(L"Zoom", kZoom, L"%.2f×", 1);
-        rigaTendina(L"Format", kFormato);
-        rigaCursore(L"Framing", kInquadra, L"%+.0f%%", 100, L"Moves the crop left or right. Works in 9:16 and 1:1 (or with zoom): "
-                    L"in 4:3 and 16:9 there is nothing to move. Center puts it back in the middle.", L"Center", kCentra);
-        break;
-    case 2:                                          // Color
-        gruppo(L"Color");
-        rigaCursore(L"Brightness", kLum, L"%+.0f%%", 100);
-        rigaCursore(L"Contrast", kCon, L"%.0f%%", 100);
-        rigaCursore(L"Saturation", kSat, L"%.0f%%", 100);
-        {
-            const int a = k(24);
-            bottone(kAzzera, { sx + etichetta, y, sx + etichetta + k(104), y + a }, L"Reset color", kControllo, FW_NORMAL);
+    case kTelefoni: {                                // Share: /video per questo PC, e volendo i telefoni (QR)
+        auto riga = [&](const std::wstring &s, COLORREF c) {
+            const int a = p.altezzaTesto(interno, s, 11) + k(4);
+            p.testo({ sx, y, sx + interno, y + a }, s, 11, FW_NORMAL, c, DT_WORDBREAK);
             y += a + k(7);
+        };
+        gruppo(L"This PC");
+        rigaCasella(kCondividi, L"Share video at /video", telAcceso,
+                    L"Sends the live video to programs on this PC. It starts with the app; turn it off here if you do not need it.");
+        if (!telAcceso) riga(L"Off.", kSecondario);
+        else if (!telErrore.empty()) riga(L"Not available: " + std::wstring(telErrore.begin(), telErrore.end()) + L".", kRosso);
+        else {
+            riga(L"http://127.0.0.1:" + std::to_wstring(telPorta) + L"/video", kBianco);
+            if (telPorta != 8080)
+                riga(L"Port 8080 is used by another program, so a viewer set to 8080 will not find the video. Close that program: "
+                     L"STX Link goes back to 8080 by itself when nobody is watching.", kRosso);
+            riga(telQuanti == 0 ? L"Nobody is watching." : telQuanti == 1 ? L"1 viewer connected" : std::to_wstring(telQuanti) + L" viewers connected",
+                 telQuanti > 0 ? RGB(0x32, 0xd7, 0x4b) : kSecondario);
+            if (!telTempi.empty()) riga(telTempi, kSecondario);
         }
-        rigaTendina(L"LUT", kLut, L"A 3D LUT (.cube) applied to the output video.");
-        rigaCursore(L"Amount", kLutForza, L"%.0f%%", 100);
-        gruppo(L"Logo");
-        {
-            const int a = k(24), cw = k(110);
-            casellaIn(kLogo, sx, L"Show logo", imp.logo, sx + cw);
-            tendinaIn(kAngolo, { sx + cw, y - (a - k(22)) / 2, sx + interno, y - (a - k(22)) / 2 + a });
-            y += k(22) + k(9);
-        }
-        rigaTendina(L"Image", kLogoImg, L"A PNG with a transparent background works best.");
-        {
-            const int a = k(24);
-            bottone(kLogoScegli, { sx + etichetta, y, sx + interno, y + a }, L"Choose your logo image…", kControllo, FW_NORMAL,
-                    L"A PNG with a transparent background works best.");
-            y += a + k(7);
-        }
-        rigaCursore(L"Size", kLogoDim, L"%.0f%%", 100);
-        break;
-    case kTelefoni: {                                // Phones: QR da inquadrare, il video si apre nel browser del telefono
         gruppo(L"Phones \u00B7 same Wi-Fi");
-        rigaCasella(kCondividi, L"Share video to phones", telAcceso,
-                    L"Phones on the same Wi-Fi as this PC watch the output video in their browser, no app needed. On the field: turn on "
-                    L"your phone\u2019s hotspot and connect the PC and the other phones to it.");
-        if (telAcceso && !telIndirizzo.empty()) {
-            int lato = 0;
-            const std::vector<bool> q = codiceQR(telIndirizzo, lato);
-            const int l = std::min(interno, k(220));
-            const RECT r = { sx, y, sx + l, y + l };
-            p.tondo(r, k(6), kBianco);
-            if (lato > 0) {
-                const int m = (lato + 8), mod = l / m, x0 = sx + (l - mod * lato) / 2, y0 = y + (l - mod * lato) / 2;
-                HBRUSH nero = CreateSolidBrush(RGB(0, 0, 0));
-                for (int yy = 0; yy < lato; yy++)
-                    for (int xx = 0; xx < lato; xx++)
-                        if (q[size_t(yy * lato + xx)]) { RECT c2 = { x0 + xx * mod, y0 + yy * mod, x0 + (xx + 1) * mod, y0 + (yy + 1) * mod }; FillRect(dc, &c2, nero); }
-                DeleteObject(nero);
+        rigaCasella(kCondividiRete, L"Also share to phones", imp.condividiRete,
+                    L"Anyone on the same network can then watch: there is no password. Phones open the page in their browser, no app needed.");
+        if (telAcceso && imp.condividiRete && telErrore.empty()) {
+            if (telIndirizzo.empty()) riga(L"Waiting for a network: connect the PC to Wi-Fi or to your phone\u2019s hotspot.", kSecondario);
+            else {
+                int lato = 0;
+                const std::vector<bool> q = codiceQR(telIndirizzo, lato);
+                const int l = std::min(interno, k(220));
+                const RECT r = { sx, y, sx + l, y + l };
+                p.tondo(r, k(6), kBianco);
+                if (lato > 0) {
+                    const int m = (lato + 8), mod = l / m, x0 = sx + (l - mod * lato) / 2, y0 = y + (l - mod * lato) / 2;
+                    HBRUSH nero = CreateSolidBrush(RGB(0, 0, 0));
+                    for (int yy = 0; yy < lato; yy++)
+                        for (int xx = 0; xx < lato; xx++)
+                            if (q[size_t(yy * lato + xx)]) { RECT c2 = { x0 + xx * mod, y0 + yy * mod, x0 + (xx + 1) * mod, y0 + (yy + 1) * mod }; FillRect(dc, &c2, nero); }
+                    DeleteObject(nero);
+                }
+                y += l + k(7);
+                riga(std::wstring(telIndirizzo.begin(), telIndirizzo.end()), kBianco);
+                riga(L"Scan with the phone camera. If the page does not open, allow STX Link in Windows Defender Firewall.", kSecondario);
             }
-            y += l + k(7);
-            p.testo({ sx, y, sx + interno, y + k(18) }, std::wstring(telIndirizzo.begin(), telIndirizzo.end()), 11, FW_NORMAL, kBianco, DT_SINGLELINE | DT_VCENTER);
-            y += k(18) + k(5);
-        }
-        std::wstring st;
-        if (!telAcceso) st = L"Off. Turn it on and scan the code with the phone camera.";
-        else if (!telErrore.empty()) st = L"Not available: " + std::wstring(telErrore.begin(), telErrore.end()) + L".";
-        else if (telIndirizzo.empty()) st = L"Waiting for a network: connect the PC to Wi-Fi or to your phone\u2019s hotspot.";
-        else if (telQuanti == 0) st = L"Scan with the phone camera. The phone must be on the same Wi-Fi.";
-        else st = telQuanti == 1 ? L"1 phone watching" : std::to_wstring(telQuanti) + L" phones watching";
-        const int a = p.altezzaTesto(interno, st, 11) + k(4);
-        p.testo({ sx, y, sx + interno, y + a }, st, 11, FW_NORMAL, telAcceso && telQuanti > 0 ? RGB(0x32, 0xd7, 0x4b) : kSecondario, DT_WORDBREAK);
-        y += a + k(7);
-        if (telAcceso) {                             // come il Mac: il firewall è il motivo più comune se il telefono non apre la pagina
-            const std::wstring fw = L"Phones can\u2019t open the page? On first launch click Allow when Windows Firewall asks, or allow "
-                                    L"IM-LINK Win through Windows Defender Firewall (Allow an app through firewall). The phone must be on the same Wi-Fi.";
-            const int af = p.altezzaTesto(interno, fw, 11) + k(4);
-            p.testo({ sx, y, sx + interno, y + af }, fw, 11, FW_NORMAL, kSecondario, DT_WORDBREAK);
-            y += af + k(7);
         }
         break;
     }

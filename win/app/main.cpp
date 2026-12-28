@@ -1,8 +1,8 @@
-// IM-LINK Win — finestra, pannello, stato del collegamento, schermo intero.
+// STX Link (da IM-LINK Win di IMFPV) — finestra, pannello, stato del collegamento, schermo intero.
 // Tasti (come il Mac): F, F11 o doppio clic schermo intero; Tab (o D) pannello; O dati negli angoli; W OSD / Regia;
 // U video grezzo / uscita; R registra; S salva il replay, Shift+S la clip del riquadro giallo; M slow-mo; B segnalino;
 // L diretta; Esc esce dallo schermo intero.
-// Prove: "IM-LINK Win.exe" --goggles 127.0.0.1:9003 [--prova SECONDI FILE]  (scrive FILE e FILE.bmp)
+// Prove: "STX Link.exe" --goggles 127.0.0.1:9003 [--prova SECONDI FILE]  (scrive FILE e FILE.bmp)
 #include <windows.h>
 #include <shellapi.h>
 #include <commctrl.h>
@@ -42,7 +42,7 @@ extern "C" {
 
 namespace {
 
-constexpr wchar_t kTitolo[] = L"IM-LINK Win " IML_VERSIONE_W;
+constexpr wchar_t kTitolo[] = L"STX Link " IML_VERSIONE_W;
 constexpr COLORREF kGiallo = RGB(0xfe, 0xd4, 0x01), kVerde = RGB(0x32, 0xd7, 0x4b), kRosso = RGB(0xff, 0x45, 0x3a),
                    kArancio = RGB(0xff, 0x9f, 0x0a), kBianco = RGB(255, 255, 255);
 constexpr UINT kErrore = WM_APP + 1, kFineProva = WM_APP + 2, kImpostaCavo = WM_APP + 3, kEsternoLibero = WM_APP + 4,
@@ -122,6 +122,8 @@ std::atomic<HWND> g_esterno{ nullptr };  // finestra sul secondo schermo voluta 
 std::mutex g_mImmagine;                  // ultima immagine decodificata, non ancora a schermo
 AVFrame *g_immagine = nullptr;
 double g_arrivo = 0;
+
+Telefoni g_tel;                          // /video (sezione Share): sempre il dal vivo, dal decodificatore
 
 double g_prova = 0;                      // solo prove: durata in secondi
 bool g_provaApertura = false;            // solo prove: apertura anche con --prova
@@ -254,7 +256,7 @@ attesa::Testi testiAttesa(const Scritte &s) {
     x.luceTesto = s.luceTesto;
     x.modello = s.modello;
     x.avviso = s.avviso;
-    x.tasti = L"IMFPV  ·  Tab settings  ·  F full screen  ·  U raw / output  ·  R record  ·  S save replay  ·  M slow-mo  ·  L live";
+    x.tasti = L"Based on IM-LINK by IMFPV  ·  Tab settings  ·  F full screen  ·  U raw / output  ·  R record  ·  S save replay  ·  M slow-mo  ·  L live";
     return x;
 }
 
@@ -290,6 +292,16 @@ void scriviProva(const Statistiche &s, uint64_t disegnate, double durata, int vw
     fprintf(f, "immagini decodificate %llu, a schermo %llu\n", (unsigned long long)g_decodificate.load(), (unsigned long long)disegnate);
     fprintf(f, "ritardo pacchetto-schermo ms: mediana %.1f  95%% %.1f  max %.1f\n", quantile(r, .5) * 1e3, quantile(r, .95) * 1e3, quantile(r, 1) * 1e3);
     fprintf(f, "tempo di decodifica per immagine ms: mediana %.1f  95%% %.1f\n", quantile(d, .5) * 1e3, quantile(d, .95) * 1e3);
+    std::vector<double> sc, co, to;
+    double byte = 0;
+    for (const auto &x : g_tel.prendiMisure()) { sc.push_back(x.scala); co.push_back(x.codifica); to.push_back(x.totale); byte += x.byte; }
+    if (!to.empty()) {
+        const Telefoni::Tempi q = g_tel.tempi();
+        fprintf(f, "/video %dx%d, %zu images, %.0f KB each\n", q.w, q.h, to.size(), byte / double(to.size()) / 1024);
+        fprintf(f, "scale ms: median %.1f  95%% %.1f | jpeg ms: median %.1f  95%% %.1f | decoded to ready ms: median %.1f  95%% %.1f  max %.1f\n",
+                quantile(sc, .5) * 1e3, quantile(sc, .95) * 1e3, quantile(co, .5) * 1e3, quantile(co, .95) * 1e3,
+                quantile(to, .5) * 1e3, quantile(to, .95) * 1e3, quantile(to, 1) * 1e3);
+    }
     fclose(f);
 }
 
@@ -299,10 +311,8 @@ void scriviProva(const Statistiche &s, uint64_t disegnate, double durata, int vw
 // immagini; la registrazione dell'uscita, se è accesa, le riceve al ritmo del dal vivo (così il file non cambia
 // velocità), altrimenti il replay continua a riempirsi dal vivo.
 AVFrame *g_rivUltima = nullptr;          // ultima immagine rivista (thread del disegno)
-Telefoni g_tel;                          // condivisione ai telefoni (Phones), come il Mac
 constexpr UINT kTelefoniCambiati = WM_APP + 11;
 void prodotta(AVFrame *o, double t) {
-    if (!rivediAttivo()) g_tel.aggiungi(o);          // telefoni: il dal vivo; durante il replay le immagini rivedute (sotto)
     g_miniature.aggiungi(o, t);                      // per la striscia del replay (Regia), anche durante lo slow-mo
     if (rivediAttivo()) {
         if (!g_regU.vuoleRegistrare()) g_regU.immagine(o, t);
@@ -429,13 +439,12 @@ void disegno(Ricevitore *rx) {
             schermo.caricaRivisto(g_rivUltima);
             if (imp.obs) spout.invia(schermo.rivistoBGRA());
             g_diretta.aggiungi(g_rivUltima);
-            g_tel.aggiungi(g_rivUltima);                 // anche ai telefoni, come il Mac dal 25 dic
         }
         const Schermo::Cosa est = riv ? Schermo::kRivisto : imp.hdmiUscita ? Schermo::kUscita : Schermo::kGrezzo;
         const int w = g_w, h = g_h, dpi = g_dpi;
         if (w < 1 || h < 1) {                            // finestra ridotta a icona: il secondo schermo continua
             if (nuova && esterno) {
-                if (imp.hdmiUscita || imp.obs || g_regU.serve() || g_diretta.attiva() || g_tel.guarda()) {
+                if (imp.hdmiUscita || imp.obs || g_regU.serve() || g_diretta.attiva()) {
                     schermo.uscita().elabora(f, arrivo);
                     if (imp.obs && !riv) spout.invia(schermo.uscita().tessitura());
                 }
@@ -449,7 +458,7 @@ void disegno(Ricevitore *rx) {
         const bool regiaSu = vuoleRegia(imp) && stato == Stato::video && vw;
         g_regiaSu = regiaSu;
         const bool serveUscita = nuova && (imp.mostraUscita || regiaSu || imp.obs || (esterno && imp.hdmiUscita) || g_regU.serve() ||
-                                           g_diretta.attiva() || g_tel.guarda());
+                                           g_diretta.attiva());
         if (!imp.obs) spout.ferma();
         const bool uscitaPrima = (imp.mostraUscita || regiaSu) && !riv;   // a schermo: si calcola prima di disegnare
         if (serveUscita && uscitaPrima) {
@@ -550,8 +559,6 @@ void disegno(Ricevitore *rx) {
                     if (imp.obs && spout.attivo()) q.bd.push_back({ L"OBS \u25CF", kBianco });
                     swprintf(t, 96, L"DELAY %.0f ms", ritardo * 1e3);
                     q.bd.push_back({ t, q.bd.empty() ? kBianco : grigio });
-                    static const wchar_t *stab[3] = { L"STAB OFF", L"STAB INSTANT", L"STAB SMOOTH" };
-                    q.bd.push_back({ stab[std::clamp(imp.stab, 0, 2)], grigio });
                 }
             }
             if (video) q.avviso = avv;                   // senza video l'avviso sta nella schermata d'attesa
@@ -586,10 +593,9 @@ void disegno(Ricevitore *rx) {
                 else swprintf(t, 160, L"%ls \u00B7 %g Mbit/s", kServizi[std::clamp(imp.servizio, 0, 3)].nome, imp.kbit / 1000.0);
                 tv.stato = t;
                 r.audio = ds.attiva ? int(std::clamp(g_diretta.audio.picco(), 0.f, 1.f) * 100) : 0;
-                static const wchar_t *stab[3] = { L"off", L"Instant", L"Smooth" };
-                swprintf(t, 160, L"\u25CF Goggles %ls    Delay %.0f ms    Stab %ls    OBS %ls    Second screen %ls    Tab settings%ls",
+                swprintf(t, 160, L"\u25CF Goggles %ls    Delay %.0f ms    OBS %ls    Second screen %ls    Tab settings%ls",
                          s.usb ? L"USB-C" : L"Wi-Fi",
-                         ritardo * 1e3, stab[std::clamp(imp.stab, 0, 2)], imp.obs && spout.attivo() ? L"on" : L"off",
+                         ritardo * 1e3, imp.obs && spout.attivo() ? L"on" : L"off",
                          imp.hdmiSchermo.empty() ? L"off" : imp.hdmiSchermo.c_str(), imp.finestra == 0 ? L"    W OSD" : L"");
                 r.stato = t;
                 if (!(r == fattoR)) { schermo.caricaCartello(4, regia::disegna(r, posti)); fattoR = r; }
@@ -765,7 +771,7 @@ void aggiornaEsterno() {
     if (!scelto) { g_esterno = nullptr; SetEvent(g_sveglia); return; }   // il disegno la libera (kEsternoLibero)
     const RECT &r = scelto->r;
     if (!g_estFinestra) {
-        g_estFinestra = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, L"IMLINKEsterno", L"IM-LINK Win HDMI",
+        g_estFinestra = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, L"STXLinkEsterno", L"STX Link HDMI",
                                         WS_POPUP, r.left, r.top, r.right - r.left, r.bottom - r.top,
                                         nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
         if (!g_estFinestra) return;
@@ -951,7 +957,7 @@ bool finestraChiave(HWND padre) {
     const int W = k(460), H = k(mio ? 230 : 170);
     RECT pr;
     GetWindowRect(padre, &pr);
-    HWND f = CreateWindowExW(WS_EX_DLGMODALFRAME, L"IMLINKChiave", (L"Stream key — " + nome).c_str(),
+    HWND f = CreateWindowExW(WS_EX_DLGMODALFRAME, L"STXLinkChiave", (L"Stream key — " + nome).c_str(),
                              WS_POPUP | WS_CAPTION | WS_SYSMENU, (pr.left + pr.right - W) / 2, (pr.top + pr.bottom - H) / 2,
                              W, H, padre, nullptr, GetModuleHandleW(nullptr), nullptr);
     if (!f) { DeleteObject(font); return false; }
@@ -1067,9 +1073,35 @@ bool aggiornaTelefoni() {
     const bool a = g_tel.acceso();
     const int n = g_tel.quanti();
     const std::string i = g_tel.indirizzo(), e = g_tel.errore();
-    if (a == g_pan.telAcceso && n == g_pan.telQuanti && i == g_pan.telIndirizzo && e == g_pan.telErrore) return false;
-    g_pan.telAcceso = a; g_pan.telQuanti = n; g_pan.telIndirizzo = i; g_pan.telErrore = e;
+    const int p = g_tel.porta();
+    std::wstring tempi = g_pan.telTempi;
+    static double ultimi = 0;
+    if (n == 0) tempi.clear();
+    else if (adesso() - ultimi > 1) {                // una volta al secondo, se no i numeri ballano
+        ultimi = adesso();
+        const Telefoni::Tempi t = g_tel.tempi();
+        wchar_t s[120];
+        swprintf(s, 120, L"%d\u00D7%d, %.0f fps, %.0f ms to prepare each image", t.w, t.h, t.fps, t.totale * 1e3);
+        tempi = t.fps > 0 ? s : L"No video from the goggles";
+    }
+    if (a == g_pan.telAcceso && n == g_pan.telQuanti && i == g_pan.telIndirizzo && e == g_pan.telErrore && p == g_pan.telPorta && tempi == g_pan.telTempi) return false;
+    // chi guarda si aspetta la 8080: se non c'è, si vede anche col pannello chiuso
+    const bool male = a && p != Telefoni::kPorta, era = g_pan.telAcceso && g_pan.telPorta != Telefoni::kPorta;
+    if (male != era || (male && p != g_pan.telPorta)) {
+        std::wstring t = kTitolo;
+        if (male) t += p ? L"  \u2013  PORT 8080 IS BUSY: /video is on port " + std::to_wstring(p) : std::wstring(L"  \u2013  /video is off: no free port");
+        SetWindowTextW(g_finestra, t.c_str());
+        if (male) avviso(L"Port 8080 is used by another program: your viewer will not find /video. Close that program.", 20);
+    }
+    g_pan.telAcceso = a; g_pan.telQuanti = n; g_pan.telIndirizzo = i; g_pan.telErrore = e; g_pan.telPorta = p; g_pan.telTempi = tempi;
     return true;
+}
+
+/// Accende o spegne /video secondo le impostazioni.
+void applicaCondivisione() {
+    g_tel.spegni();
+    if (g_pan.imp.condividi) g_tel.accendi(g_pan.imp.condividiRete);
+    aggiornaTelefoni();
 }
 
 /// Dà al PC l'indirizzo 192.168.60.1 sulla scheda del cavo, con netsh da amministratore (Windows chiede il
@@ -1318,7 +1350,10 @@ LRESULT CALLBACK messaggi(HWND f, UINT m, WPARAM w, LPARAM l) {
         const Registratore::Stato ru = g_regU.stato(), ro = g_regO.stato();
         const bool rec = g_regU.vuoleRegistrare() || g_regO.vuoleRegistrare() || origRec() || g_regF.vuoleRegistrare();
         const int sec = rec ? int(std::max({ ru.secondi, ro.secondi, g_regF.reg.stato().secondi, origSec() })) : -1;
-        bool ridisegna = statoDiretta() || aggiornaTelefoni();
+        static int giri = 0;
+        if (++giri % 8 == 0) g_tel.riprova();        // ogni 2 s, solo se la 8080 era occupata
+        bool ridisegna = statoDiretta();
+        ridisegna |= aggiornaTelefoni();
         if (g_pan.rallentando != g_rallenty.attivo()) { g_pan.rallentando = g_rallenty.attivo(); ridisegna = true; }
         if (sec != g_recMostrato) {
             g_recMostrato = sec;
@@ -1395,11 +1430,11 @@ LRESULT CALLBACK messaggi(HWND f, UINT m, WPARAM w, LPARAM l) {
         if (a & Pannello::cambiate) { applica(); aggiornaComandi(); }
         else if (a & Pannello::ridisegna) aggiornaPannello();
         if (a & Pannello::apriChiudi) pannelloSiNo();
-        if (a & Pannello::telefoni) { if (g_tel.acceso()) g_tel.spegni(); else g_tel.accendi(); aggiornaTelefoni(); aggiornaPannello(); }
+        if (a & Pannello::telefoni) { applicaCondivisione(); g_daSalvare = true; aggiornaPannello(); }
         if (a & Pannello::rec) premiRec();
         if (a & Pannello::replay) premiReplay();
         if (a & Pannello::intero) schermoIntero(f);
-        if (a & Pannello::cartella) {                // Videos › IM-LINK Win in Esplora file
+        if (a & Pannello::cartella) {                // Videos › STX Link in Esplora file
             const std::string c = nomeFileVideo("x");
             if (!c.empty()) {
                 const int n = MultiByteToWideChar(CP_UTF8, 0, c.c_str(), -1, nullptr, 0);
@@ -1630,20 +1665,20 @@ int WINAPI wWinMain(HINSTANCE app, HINSTANCE, PWSTR, int mostra) {
     c.hInstance = app;
     c.hIcon = c.hIconSm = LoadIconW(app, MAKEINTRESOURCEW(1));
     c.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    c.lpszClassName = L"IMLINKWin";
+    c.lpszClassName = L"STXLink";
     if (!RegisterClassExW(&c)) return 1;
     WNDCLASSEXW ck = { sizeof ck };
     ck.lpfnWndProc = messaggiChiave;
     ck.hInstance = app;
     ck.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     ck.hbrBackground = GetSysColorBrush(COLOR_WINDOW);
-    ck.lpszClassName = L"IMLINKChiave";
+    ck.lpszClassName = L"STXLinkChiave";
     RegisterClassExW(&ck);
     WNDCLASSEXW ce = { sizeof ce };
     ce.lpfnWndProc = messaggiEsterno;
     ce.hInstance = app;
     ce.hbrBackground = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
-    ce.lpszClassName = L"IMLINKEsterno";
+    ce.lpszClassName = L"STXLinkEsterno";
     RegisterClassExW(&ce);
 
     // video 960x720 punti (4:3), più il pannello a destra se è aperto, ingranditi secondo la scala dello schermo.
@@ -1656,7 +1691,8 @@ int WINAPI wWinMain(HINSTANCE app, HINSTANCE, PWSTR, int mostra) {
     if (!g_finestra) return 1;
     g_dpi = int(GetDpiForWindow(g_finestra));
     g_tel.cambiato = [] { PostMessageW(g_finestra, kTelefoniCambiati, 0, 0); };
-    if (g_provaCondividi) { g_tel.accendi(); aggiornaTelefoni(); }
+    if (g_prova > 0) { g_pan.imp.condividi = g_provaCondividi; g_pan.imp.condividiRete = false; g_tel.misura = true; }
+    applicaCondivisione();
     if (g_provaFormati) SetTimer(g_finestra, kProvaFormati, 700, nullptr);
     {   // suggerimenti col mouse fermo (al posto delle righe grigie di spiegazione, come il Mac)
         INITCOMMONCONTROLSEX ic = { sizeof ic, ICC_WIN95_CLASSES };
@@ -1691,6 +1727,7 @@ int WINAPI wWinMain(HINSTANCE app, HINSTANCE, PWSTR, int mostra) {
         if (g_nascondiFino.load() > adesso()) return;    // ricollegamento: si resta sull'ultima immagine buona
         g_decodificate++;
         g_regO.immagine(f, arrivo);                      // solo se si registra l'originale
+        g_tel.aggiungi(f);                               // solo se qualcuno guarda /video
         {
             std::lock_guard<std::mutex> l(g_mImmagine);
             av_frame_unref(g_immagine);                  // se lo schermo è indietro si tiene solo l'ultima

@@ -13,27 +13,28 @@ extern "C" {
 }
 
 namespace {
-constexpr int kPortaBase = 8080, kLarghezza = 960;   // come il Mac dal 26 dic: qualità rialzata (i disturbi erano radio, non di peso)
-constexpr double kFpsMax = 30, kQualita = 0.6;
+constexpr int kPortaBase = Telefoni::kPorta;
+constexpr int kLarghezza = 1280;
+constexpr double kFpsMax = 60, kQualita = 0.75;          // 60: il video a 30 fps passa tutto anche se arriva un po' irregolare
 
 /// Pagina per il telefono: video a tutto schermo, si ricollega da sola se il PC sparisce un momento (come il Mac).
 const char kPagina[] = R"(<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#000000">
-<title>IM-LINK live</title>
+<title>STX Link live</title>
 <style>
 html,body{margin:0;height:100%;background:#000;color:#fed401;font:600 14px -apple-system,system-ui,sans-serif;overflow:hidden}
 #v{position:fixed;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
 #s{position:fixed;left:0;right:0;top:45%;text-align:center;opacity:.9}
 #b{position:fixed;left:12px;top:calc(env(safe-area-inset-top) + 10px);font-size:12px;letter-spacing:.08em;opacity:.75;pointer-events:none}
 </style></head><body>
-<img id="v" alt=""><div id="s">Connecting to IM-LINK…</div><div id="b">IM-LINK · LIVE</div>
+<img id="v" alt=""><div id="s">Connecting to STX Link…</div><div id="b">STX Link · LIVE</div>
 <script>
 var v=document.getElementById('v'),s=document.getElementById('s'),t;
-function go(){s.style.display='block';s.textContent='Connecting to IM-LINK…';v.src='/video?'+Date.now();}
+function go(){s.style.display='block';s.textContent='Connecting to STX Link…';v.src='/video?'+Date.now();}
 v.onload=function(){s.style.display='none';};
-v.onerror=function(){s.style.display='block';s.textContent='IM-LINK is not sharing. Retrying…';clearTimeout(t);t=setTimeout(go,2000);};
+v.onerror=function(){s.style.display='block';s.textContent='STX Link is not sharing. Retrying…';clearTimeout(t);t=setTimeout(go,2000);};
 document.addEventListener('visibilitychange',function(){if(!document.hidden)go();});
 v.onclick=function(){var e=document.documentElement;(e.requestFullscreen||e.webkitRequestFullscreen||function(){}).call(e);};
 go();
@@ -55,32 +56,86 @@ void rispondi(SOCKET c, const char *stato, const char *tipo, const std::string &
     if (mandaTutto(c, h.data(), h.size())) mandaTutto(c, corpo.data(), corpo.size());
 }
 
-/// NV12 o YUV 4:2:0 planare (BT.709, gamma video) → BGR 24 bit, ridotta a larghezza ≤ kLarghezza.
-/// Planare: le immagini rivedute, decodificate dal replay.
-std::vector<uint8_t> bgr(const AVFrame *f, int &w, int &h, int &passo) {
-    const double k = std::min(1.0, double(kLarghezza) / std::max(1, f->width));
-    w = std::max(2, int(f->width * k)) & ~1;
-    h = std::max(2, int(f->height * k)) & ~1;
-    passo = (w * 3 + 3) & ~3;
-    const bool nv12 = f->format == 23 /* AV_PIX_FMT_NV12 */;
-    std::vector<uint8_t> o(size_t(passo) * h);
-    auto c8 = [](int v) { return uint8_t(v < 0 ? 0 : v > 255 ? 255 : v); };
-    for (int y = 0; y < h; y++) {
-        const int sy = std::min(f->height - 1, int(y / k));
-        const uint8_t *ry = f->data[0] + ptrdiff_t(sy) * f->linesize[0];
-        const uint8_t *rc = f->data[1] + ptrdiff_t(sy / 2) * f->linesize[1];
-        const uint8_t *rv = nv12 ? nullptr : f->data[2] + ptrdiff_t(sy / 2) * f->linesize[2];
-        uint8_t *d = o.data() + size_t(y) * passo;
-        for (int x = 0; x < w; x++) {
-            const int sx = std::min(f->width - 1, int(x / k));
-            const int Y = (ry[sx] - 16) * 298, U = (nv12 ? rc[(sx & ~1)] : rc[sx / 2]) - 128, V = (nv12 ? rc[(sx & ~1) + 1] : rv[sx / 2]) - 128;
-            d[3 * x + 0] = c8((Y + 541 * U + 128) >> 8);
-            d[3 * x + 1] = c8((Y - 55 * U - 136 * V + 128) >> 8);
-            d[3 * x + 2] = c8((Y + 459 * V + 128) >> 8);
+/// NV12 o YUV 4:2:0 planare (BT.709) → BGR 24 bit, ridotta a larghezza ≤ kLarghezza con interpolazione bilineare.
+/// Il colore si calcola a metà risoluzione: la JPEG lo dimezza comunque.
+class Riduttore {
+public:
+    std::vector<uint8_t> px;
+    int w = 0, h = 0, passo = 0;
+    void riduci(const AVFrame *f) {
+        prepara(f->width, f->height);
+        const bool nv12 = f->format == 23 /* AV_PIX_FMT_NV12 */;
+        const bool pieno = f->format == 12 /* YUVJ420P */ || f->color_range == 2 /* AVCOL_RANGE_JPEG */;   // valori 0-255 invece di 16-235
+        const int kY = pieno ? 256 : 298, zero = pieno ? 0 : 16, rV = pieno ? 403 : 459, gU = pieno ? 48 : 55, gV = pieno ? 120 : 136,
+                  bU = pieno ? 475 : 541;
+        for (int y = 0; y < h; y++) {
+            riga(f->data[0], f->linesize[0], sw_, py_[size_t(y)], px_, w, 1, y_.data());
+            if (y % 2 == 0) {
+                const Punto &p = cy_[size_t(y / 2)];
+                if (nv12) {
+                    riga(f->data[1], f->linesize[1], cw_, p, cx_, w / 2, 2, u_.data());
+                    riga(f->data[1] + 1, f->linesize[1], cw_, p, cx_, w / 2, 2, v_.data());
+                } else {
+                    riga(f->data[1], f->linesize[1], cw_, p, cx_, w / 2, 1, u_.data());
+                    riga(f->data[2], f->linesize[2], cw_, p, cx_, w / 2, 1, v_.data());
+                }
+                for (int x = 0; x < w / 2; x++) {        // la parte del colore, uguale per due punti e due righe
+                    const int U = u_[size_t(x)] - 128, V = v_[size_t(x)] - 128;
+                    b_[size_t(x)] = bU * U + 128; g_[size_t(x)] = -gU * U - gV * V + 128; r_[size_t(x)] = rV * V + 128;
+                }
+            }
+            uint8_t *d = px.data() + size_t(y) * size_t(passo);
+            for (int x = 0; x < w; x++) {
+                const int Y = (y_[size_t(x)] - zero) * kY;
+                const size_t c = size_t(x / 2);
+                d[3 * x] = c8((Y + b_[c]) >> 8);
+                d[3 * x + 1] = c8((Y + g_[c]) >> 8);
+                d[3 * x + 2] = c8((Y + r_[c]) >> 8);
+            }
         }
     }
-    return o;
-}
+
+private:
+    struct Punto { int a, b, q; };                       // i due campioni vicini e il peso del secondo (0…128)
+    static uint8_t c8(int v) { return uint8_t(v < 0 ? 0 : v > 255 ? 255 : v); }
+    static std::vector<Punto> punti(int n, int da) {
+        std::vector<Punto> p;
+        for (int i = 0; i < n; i++) {
+            const double s = std::clamp((i + 0.5) * da / n - 0.5, 0.0, double(da - 1));
+            const int a = int(s);
+            p.push_back({ a, std::min(a + 1, da - 1), int((s - a) * 128 + 0.5) });
+        }
+        return p;
+    }
+    void prepara(int sw, int sh) {
+        if (sw == sw_ && sh == sh_) return;
+        sw_ = sw; sh_ = sh; cw_ = (sw + 1) / 2;
+        const double k = std::min(1.0, double(kLarghezza) / std::max(1, sw));
+        w = std::max(2, int(sw * k + 0.5)) & ~1;
+        h = std::max(2, int(sh * k + 0.5)) & ~1;
+        passo = (w * 3 + 3) & ~3;
+        px.assign(size_t(passo) * size_t(h), 0);
+        px_ = punti(w, sw); py_ = punti(h, sh);
+        cx_ = punti(w / 2, cw_); cy_ = punti(h / 2, (sh + 1) / 2);
+        tmp_.resize(size_t(sw) + 2);
+        y_.resize(size_t(w)); u_.resize(size_t(w)); v_.resize(size_t(w));
+        b_.resize(size_t(w)); g_.resize(size_t(w)); r_.resize(size_t(w));
+    }
+    /// Una riga d'uscita: prima fra due righe, poi fra due colonne. salto 2 = U e V alternati (NV12).
+    void riga(const uint8_t *piano, int linea, int n, const Punto &p, const std::vector<Punto> &col, int m, int salto, uint8_t *o) {
+        const uint8_t *r0 = piano + ptrdiff_t(p.a) * linea, *r1 = piano + ptrdiff_t(p.b) * linea;
+        const int q = p.q;
+        uint8_t *t = tmp_.data();
+        if (salto == 1) for (int x = 0; x < n; x++) t[x] = uint8_t((r0[x] * (128 - q) + r1[x] * q + 64) >> 7);
+        else for (int x = 0; x < n; x++) t[x] = uint8_t((r0[2 * x] * (128 - q) + r1[2 * x] * q + 64) >> 7);
+        if (m == n) { std::memcpy(o, t, size_t(m)); return; }
+        for (int x = 0; x < m; x++) { const Punto &c = col[size_t(x)]; o[x] = uint8_t((t[c.a] * (128 - c.q) + t[c.b] * c.q + 64) >> 7); }
+    }
+    int sw_ = 0, sh_ = 0, cw_ = 0;
+    std::vector<Punto> px_, py_, cx_, cy_;
+    std::vector<uint8_t> tmp_, y_, u_, v_;
+    std::vector<int> b_, g_, r_;
+};
 
 std::vector<uint8_t> jpeg(IWICImagingFactory *wic, const std::vector<uint8_t> &px, int w, int h, int passo) {
     std::vector<uint8_t> r;
@@ -118,8 +173,9 @@ std::vector<uint8_t> jpeg(IWICImagingFactory *wic, const std::vector<uint8_t> &p
 }
 }  // namespace
 
-void Telefoni::accendi() {
+void Telefoni::accendi(bool rete) {
     if (acceso_) return;
+    rete_ = rete;
     WSADATA wd;
     WSAStartup(MAKEWORD(2, 2), &wd);
     { std::lock_guard<std::mutex> l(m_); errore_.clear(); }
@@ -133,7 +189,7 @@ void Telefoni::accendi() {
         sockaddr_in a = {};
         a.sin_family = AF_INET;
         a.sin_port = htons(u_short(p));
-        a.sin_addr.s_addr = htonl(INADDR_ANY);
+        a.sin_addr.s_addr = htonl(rete ? INADDR_ANY : INADDR_LOOPBACK)   /* senza rete: solo questo PC, il firewall non chiede niente */;
         if (bind(s, reinterpret_cast<sockaddr *>(&a), sizeof a) == 0 && listen(s, 8) == 0) break;
         closesocket(s);
         s = INVALID_SOCKET;
@@ -173,13 +229,39 @@ void Telefoni::spegni() {
         Sleep(10);
     }
     porta_ = 0;
-    { std::lock_guard<std::mutex> l(m_); jpeg_.clear(); }
+    { std::lock_guard<std::mutex> l(m_); jpeg_.reset(); }
     cambiato();
+}
+
+/// Se 8080 era occupata si riprova: appena si libera, e se nessuno sta guardando, ci si sposta lì.
+void Telefoni::riprova() {
+    if (!acceso_ || porta_ == kPortaBase || clienti_ > 0) return;
+    const SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (s == INVALID_SOCKET) return;
+    BOOL si = TRUE;
+    setsockopt(s, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char *>(&si), sizeof si);
+    sockaddr_in a = {};
+    a.sin_family = AF_INET;
+    a.sin_port = htons(kPortaBase);
+    a.sin_addr.s_addr = htonl(rete_ ? INADDR_ANY : INADDR_LOOPBACK);
+    const bool libera = bind(s, reinterpret_cast<sockaddr *>(&a), sizeof a) == 0;
+    closesocket(s);
+    if (!libera) return;
+    spegni();
+    accendi(rete_);
+}
+
+Telefoni::Tempi Telefoni::tempi() const {
+    std::lock_guard<std::mutex> l(m_);
+    Tempi t = tempi_;
+    if (adesso() - ultima_ > 2) t.fps = 0;
+    return t;
 }
 
 std::string Telefoni::indirizzo() const {
     const int p = porta_;
     if (!acceso_ || p == 0) return {};
+    if (!rete_) return "http://127.0.0.1:" + std::to_string(p);
     ULONG n = 16 << 10;
     std::vector<uint8_t> b(n);
     auto *a = reinterpret_cast<IP_ADAPTER_ADDRESSES *>(b.data());
@@ -226,24 +308,36 @@ void Telefoni::aggiungi(const AVFrame *f) {
 
 void Telefoni::codifica() {
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    Riduttore rid;
+    double prima = 0, passoMedio = 0;
     IWICImagingFactory *wic = nullptr;
     CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic));
     for (;;) {
         AVFrame *f = nullptr;
+        double arrivo = 0;
         {
             std::unique_lock<std::mutex> l(m_);
             cv_.wait(l, [&] { return !acceso_ || daFare_; });
             if (!acceso_) break;
             f = daFare_; daFare_ = nullptr;
+            arrivo = ultima_;
         }
-        int w = 0, h = 0, passo = 0;
         std::vector<uint8_t> j;
-        if (wic) { const std::vector<uint8_t> px = bgr(f, w, h, passo); j = jpeg(wic, px, w, h, passo); }
+        const double t0 = adesso();
+        double t1 = t0;
+        if (wic) { rid.riduci(f); t1 = adesso(); j = jpeg(wic, rid.px, rid.w, rid.h, rid.passo); }
+        const double t2 = adesso();
         av_frame_free(&f);
         if (j.empty()) continue;
         std::lock_guard<std::mutex> l(m_);
-        jpeg_ = std::move(j);
+        jpeg_ = std::make_shared<const std::vector<uint8_t>>(std::move(j));
         numero_++;
+        auto media = [](double &m, double v) { m = m == 0 ? v : m * 0.95 + v * 0.05; };
+        tempi_.w = rid.w; tempi_.h = rid.h;
+        media(tempi_.scala, t1 - t0); media(tempi_.codifica, t2 - t1); media(tempi_.totale, t2 - arrivo);
+        if (prima > 0 && t2 - prima < 1) { media(passoMedio, t2 - prima); tempi_.fps = 1 / passoMedio; }
+        prima = t2;
+        if (misura) { misure.push_back({ t1 - t0, t2 - t1, t2 - arrivo, double(jpeg_->size()) }); }
         cv_.notify_all();
     }
     if (wic) wic->Release();
@@ -271,6 +365,10 @@ void Telefoni::servi(uintptr_t cc) {
     DWORD ms = 5000;
     setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char *>(&ms), sizeof ms);
     setsockopt(c, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<const char *>(&ms), sizeof ms);
+    BOOL subito = TRUE;                              // niente attesa di Nagle fra una parte e l'altra
+    setsockopt(c, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char *>(&subito), sizeof subito);
+    int coda = 256 << 10;                            // circa un fotogramma: chi è lento ne salta, non li accumula
+    setsockopt(c, SOL_SOCKET, SO_SNDBUF, reinterpret_cast<const char *>(&coda), sizeof coda);
     char b[8192];
     const int n = recv(c, b, sizeof b - 1, 0);
     std::string via;
@@ -285,23 +383,28 @@ void Telefoni::servi(uintptr_t cc) {
     else if (via == "/" || via == "/index.html") rispondi(c, "200 OK", "text/html; charset=utf-8", kPagina);
     else if (via == "/video") {
         const std::string h = "HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=imlink\r\n"
-                              "Cache-Control: no-cache, no-store, must-revalidate\r\nPragma: no-cache\r\nConnection: close\r\n\r\n";
+                              "Cache-Control: no-cache, no-store, must-revalidate\r\nPragma: no-cache\r\nConnection: close\r\n\r\n--imlink\r\n";
         if (mandaTutto(c, h.data(), h.size())) {
             clienti_++;
             cambiato();
-            uint64_t visto = 0;
+            uint64_t visto;                          // si parte dalla prossima immagine, mai da una vecchia
+            { std::lock_guard<std::mutex> l(m_); visto = numero_; }
             for (;;) {
-                std::vector<uint8_t> j;
+                std::shared_ptr<const std::vector<uint8_t>> j;
                 {
                     std::unique_lock<std::mutex> l(m_);
                     cv_.wait_for(l, std::chrono::seconds(1), [&] { return !acceso_ || numero_ != visto; });
                     if (!acceso_) break;
-                    if (numero_ == visto || jpeg_.empty()) continue;
+                    if (numero_ == visto || !jpeg_) continue;
                     visto = numero_;
                     j = jpeg_;
                 }
-                const std::string p = "--imlink\r\nContent-Type: image/jpeg\r\nContent-Length: " + std::to_string(j.size()) + "\r\n\r\n";
-                if (!mandaTutto(c, p.data(), p.size()) || !mandaTutto(c, reinterpret_cast<const char *>(j.data()), j.size()) || !mandaTutto(c, "\r\n", 2)) break;
+                // Il separatore va subito dopo l'immagine, non prima della successiva: molti programmi mostrano una
+                // parte solo quando vedono il separatore che la chiude, e resterebbero indietro di un fotogramma.
+                std::string p = "Content-Type: image/jpeg\r\nContent-Length: " + std::to_string(j->size()) + "\r\n\r\n";
+                p.append(reinterpret_cast<const char *>(j->data()), j->size());
+                p += "\r\n--imlink\r\n";
+                if (!mandaTutto(c, p.data(), p.size())) break;
             }
             clienti_--;
             cambiato();

@@ -34,7 +34,7 @@ jobs:
       - name: Check that the exe needs no extra DLL
         run: |
           set -euo pipefail
-          win/strumenti/llvm-mingw*/bin/llvm-objdump -p "win/IM-LINK Win/IM-LINK Win.exe" | grep 'DLL Name' | sort -u | tee imports.txt
+          win/strumenti/llvm-mingw*/bin/llvm-objdump -p "win/STX Link/STX Link.exe" | grep 'DLL Name' | sort -u | tee imports.txt
           test -s imports.txt
           if grep -Ei 'avcodec|avformat|avutil|swresample|libc\+\+|libunwind' imports.txt; then exit 1; fi
       - name: Make the numbered test video
@@ -42,7 +42,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: windows-app
-          path: win/IM-LINK Win/
+          path: win/STX Link/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:

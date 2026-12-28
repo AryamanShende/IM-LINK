@@ -1,3 +1,5 @@
+> **This is STX Link, a personal fork of [IM-LINK](https://github.com/IMFPV/IM-LINK) by IMFPV.** It changes the Windows app only: one exe, `/video` shared at startup on this PC, sharper and quicker `/video`, no Image and Color sections. For the original app, downloads and support, go to [IMFPV/IM-LINK](https://github.com/IMFPV/IM-LINK). The text below is the original's.
+
 <p align="center">
   <img src="docs/img/icon.png" width="120" alt="IM-LINK icon">
 </p>

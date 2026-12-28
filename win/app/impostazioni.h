@@ -1,5 +1,5 @@
 // Impostazioni dell'uscita (OBS, secondo schermo, registrazione, replay), come in IM-LINK Mac. Salvate tra un avvio e l'altro
-// in %APPDATA%\IM-LINK Win\settings.ini. La finestra per il pilota resta col video grezzo, salvo "Output".
+// in %APPDATA%\STX Link\settings.ini. La finestra per il pilota resta col video grezzo, salvo "Output".
 #pragma once
 #include <string>
 
@@ -31,9 +31,11 @@ struct Impostazioni {
     std::wstring mic;                // identificativo del microfono; vuoto = spento
     double micVol = 1, musicaVol = 0.3;
     std::wstring musica;             // file audio; vuoto = spenta
+    bool condividi = true;           // video su http://127.0.0.1:8080/video, già all'avvio
+    bool condividiRete = false;      // anche ai telefoni e agli altri dispositivi della rete (senza password)
     // finestra (come il Mac dal 16 dic 2026): pannello a schede aperto o chiuso, scheda scelta, OSD sopra il video
     bool pannello = false;
-    int scheda = 0;                  // sezione: 0 Source, 1 Image, 2 Color, 3 Record, 4 Live, 5 Phones, 6 Output
+    int scheda = 0;                  // sezione: 0 Source, 1 Image, 2 Color, 3 Record, 4 Live, 5 Phones, 6 Output; 1 e 2 non si vedono
     bool osd = true;
     // vista Regia (come il Mac): 0 = OSD e Regia (W cambia), 1 = solo OSD, 2 = solo Regia; regia = ora in Regia
     int finestra = 0;
@@ -46,7 +48,7 @@ struct Impostazioni {
 
     static Impostazioni carica();
     void salva() const;
-    static std::wstring cartella();  // %APPDATA%\IM-LINK Win, creata se manca
+    static std::wstring cartella();  // %APPDATA%\STX Link, creata se manca
 };
 
 inline void dimensioni(int formato, int &w, int &h) {

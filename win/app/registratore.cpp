@@ -19,14 +19,14 @@ extern "C" {
 namespace {
 
 constexpr size_t kMaxCoda = 8;          // immagini in attesa del codificatore: oltre si scartano le più vecchie
-/// Cartella Video\IM-LINK Win, creata se manca. Il percorso in UTF-8 per FFmpeg.
+/// Cartella Video\STX Link, creata se manca. Il percorso in UTF-8 per FFmpeg.
 std::string cartella() {
     PWSTR v = nullptr;
     std::wstring d;
     if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Videos, KF_FLAG_CREATE, nullptr, &v))) d = v;
     CoTaskMemFree(v);
     if (d.empty()) return {};
-    d += L"\\IM-LINK Win";
+    d += L"\\STX Link";
     CreateDirectoryW(d.c_str(), nullptr);
     const int n = WideCharToMultiByte(CP_UTF8, 0, d.c_str(), -1, nullptr, 0, nullptr, nullptr);
     std::string u(size_t(n), '\0');
@@ -140,7 +140,7 @@ void Registratore::salvaTratto(double fa, double lungo, const char *prefisso) {
         r.chiudi();
         avcodec_free_context(&par);
         avviso(ok ? (clip ? L"Clip saved: " : L"Replay saved: ") + soloNome(nome)
-                  : L"Cannot save the replay in Videos › IM-LINK Win");
+                  : L"Cannot save the replay in Videos › STX Link");
     }).detach();
 }
 
@@ -192,7 +192,7 @@ void Registratore::lavora() {
         if (!file.oc) return;
         file.chiudi();
         { std::lock_guard<std::mutex> l(m_); st_.registra = false; st_.secondi = 0; }
-        if (dire && parla_) avviso(L"Recording saved in Videos › IM-LINK Win");
+        if (dire && parla_) avviso(L"Recording saved in Videos › STX Link");
         if (dire && salvato) salvato(nomeAperto);
     };
     auto chiudiCodifica = [&] {
@@ -275,7 +275,7 @@ void Registratore::lavora() {
                             st_.registra = true;
                         } else {
                             vuoleRegistrare_ = false;
-                            avviso(L"Cannot create the recording file in Videos › IM-LINK Win");
+                            avviso(L"Cannot create the recording file in Videos › STX Link");
                         }
                     }
                     if (file.oc && !file.scrivi(pkt)) {

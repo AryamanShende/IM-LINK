@@ -1,5 +1,5 @@
 // Chiave della diretta nel Gestione credenziali di Windows (come il Portachiavi su IM-LINK Mac):
-// mai nei file, nelle impostazioni o nei messaggi. Una per servizio ("IM-LINK Win live/YouTube").
+// mai nei file, nelle impostazioni o nei messaggi. Una per servizio ("STX Link live/YouTube").
 #pragma once
 #include <string>
 

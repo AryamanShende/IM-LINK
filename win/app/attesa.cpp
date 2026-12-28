@@ -15,7 +15,7 @@ namespace attesa {
 namespace {
 
 ULONG_PTR g_token = 0;
-Bitmap *g_logo = nullptr;                    // logo IMFPV (risorsa 2, logo.jpg)
+Bitmap *g_logo = nullptr;                    // logo (risorsa 2, logo.jpg)
 constexpr double kLargo = 440, kAlto = 170;  // scena, in punti del Mac
 constexpr double kPi = 3.14159265358979;
 
@@ -327,12 +327,12 @@ void testoA(Graphics &g, const wchar_t *s, const Font &f, double x, double y, Co
     g.DrawString(s, -1, &f, PointF(REAL(x), REAL(y)), &sf, &b);
 }
 
-/// "IM-LINK" giallo e " Win" bianco; a2: trasparenza e scorrimento di " Win" (apertura).
+/// "STX" giallo e " Link" bianco; a2: trasparenza e scorrimento di " Link" (apertura).
 void nome(Graphics &g, const Font &f, double cx, double top, double a1, double a2, double scivola) {
-    const SizeF l1 = misura(g, L"IM-LINK", f), l2 = misura(g, L" Win", f);
+    const SizeF l1 = misura(g, L"STX", f), l2 = misura(g, L" Link", f);
     const double x = cx - (l1.Width + l2.Width * a2) * 0.5;
-    testoA(g, L"IM-LINK", f, x, top + scivola * (1 - a1), Color(BYTE(255 * a1), 0xfe, 0xd4, 0x01));
-    if (a2 > 0) testoA(g, L" Win", f, x + l1.Width + 40 * (1 - a2) * (f.GetSize() / 34), top, Color(BYTE(255 * a2), 255, 255, 255));
+    testoA(g, L"STX", f, x, top + scivola * (1 - a1), Color(BYTE(255 * a1), 0xfe, 0xd4, 0x01));
+    if (a2 > 0) testoA(g, L" Link", f, x + l1.Width + 40 * (1 - a2) * (f.GetSize() / 34), top, Color(BYTE(255 * a2), 255, 255, 255));
 }
 
 const FontFamily &famiglia(const wchar_t *nome, const wchar_t *riserva) {
@@ -392,7 +392,7 @@ Cartello disegna(int w, int h, int dpi, const Testi &tx, Modo modo, double tScen
     // colonna centrata come sul Mac: logo, nome, versione, scena, titolo, spiegazione
     const double basso = 34 * k;                                        // riga dei tasti in fondo
     const double logo = 90 * k;
-    const double hNome = misura(g, L"IM-LINK Win", fNome).Height;
+    const double hNome = misura(g, L"STX Link", fNome).Height;
     const wchar_t *ver = L"version " IML_VERSIONE_W L" \u00B7 build " IML_BUILD_W;
     const double hVer = misura(g, ver, fVer).Height;
     double sw = std::min({ 0.46 * w, 0.9 * w, 0.34 * h * kLargo / kAlto });
@@ -432,7 +432,7 @@ Cartello disegna(int w, int h, int dpi, const Testi &tx, Modo modo, double tScen
         if (a1 > 0) {
             const double grande = std::max(1.0, std::min({ w / k / 420, h / k / 420, 1.6 })), s = fra(grande, 1);
             Font fGrande(&pesante, REAL(34 * k * s), fNome.GetStyle(), UnitPixel);
-            const double hg = misura(g, L"IM-LINK", fGrande).Height;
+            const double hg = misura(g, L"STX", fGrande).Height;
             const double centroY = fra(h * 0.44 + raggio * 1.5, yNome + hNome / 2);
             nome(g, fGrande, fra(cx, cx), centroY - hg / 2, a1, a2, 18 * k);
         }

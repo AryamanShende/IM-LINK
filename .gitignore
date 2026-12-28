@@ -11,5 +11,7 @@ win/terzi/deps/
 win/terzi/ffmpeg-h264/
 win/terzi/scaricati/libvpl-*.tar.gz
 win/IM-LINK Win/
+win/STX Link/
+__pycache__/
 win/*.zip
 build-output/

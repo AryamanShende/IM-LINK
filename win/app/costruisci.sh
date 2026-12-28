@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Costruisce la cartella "win/IM-LINK Win" (Windows 10/11 a 64 bit) dal Mac, e il suo .zip.
+# Costruisce la cartella "win/STX Link" (Windows 10/11 a 64 bit) su Linux o Mac, e il suo .zip.
 # Compilatore: llvm-mingw dentro win/strumenti/, oppure mingw-w64 di Homebrew.
 set -euo pipefail
 cd "$(dirname "$0")"
 # Funzioni non ancora pubbliche (come mac/app/costruisci.sh): NOME (flag #if NOME) e il suo file.
-# Senza opzioni: build di Ivan con tutto, in "win/IM-LINK Win". Con --pubblica: senza queste funzioni,
-# in "win/pubblica/IM-LINK Win" (zip da caricare nella Release); manuale e README senza le parti private.
+# Senza opzioni: build di Ivan con tutto, in "win/STX Link". Con --pubblica: senza queste funzioni,
+# in "win/pubblica/STX Link".
 PRIVATE=()
 PUBBLICA=0
 for a in "$@"; do case "$a" in --pubblica) PUBBLICA=1 ;; esac; done
@@ -24,14 +24,13 @@ FF=../terzi/ffmpeg-h264
 [ -f "$FF/lib/libavformat.a" ] || ./ffmpeg.sh
 
 if [ $PUBBLICA = 1 ]; then BASE=../pubblica; mkdir -p "$BASE"; else BASE=..; fi
-OUT="$BASE/IM-LINK Win"
+OUT="$BASE/STX Link"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-[ -f icona.ico ] || python3 icona.py ../../mac/icona/app.png icona.ico
 # numero di build = data e ora, come il Mac; nelle proprietà dell'exe i numeri 3 e 4 sono mese-giorno e ore-minuti
 BUILD=$(date +%Y%m%d.%H%M)
 printf '#define IML_BUILD "%s"\n#define IML_BUILD_W L"%s"\n#define IML_BUILD_N %d,%d\n' \
   "$BUILD" "$BUILD" "$((10#${BUILD:4:4}))" "$((10#${BUILD:9:4}))" >"$T/build.h"
-# logo IMFPV (tondo) dentro l'exe: app/logo.jpg (copia di web/logo.jpg del progetto)
+# logo (tondo) dentro l'exe: app/logo.jpg, fatto da icona.py
 cp logo.jpg "$T/logo.jpg"
 $P-windres -c 65001 -I"$T" imlink.rc -O coff -o "$T/imlink.o"
 # stabilizzatore e LUT: stesso codice C di IM-LINK Mac
@@ -67,33 +66,17 @@ assert struct.unpack_from("<H", b, pe + 24 + 68)[0] == 2, "non è un programma a
 C
 rm -rf "$OUT"                         # niente file vecchi rimasti dalle versioni prima
 mkdir -p "$OUT"
-cp "$T/app.exe" "$OUT/IM-LINK Win.exe"
+cp "$T/app.exe" "$OUT/STX Link.exe"
 # testi con a-capo di Windows (CRLF), per il Blocco note
 crlf() { python3 -c 'import sys; d=open(sys.argv[1],"rb").read().replace(b"\r\n",b"\n").replace(b"\n",b"\r\n"); open(sys.argv[2],"wb").write(d)' "$1" "$2"; }
 crlf "$FF/FFmpeg-LGPL.txt" "$OUT/FFmpeg-LGPL.txt"
 crlf ../NOTICE "$OUT/NOTICE.txt"
 crlf ../THIRD-PARTY-LICENSES.txt "$OUT/THIRD-PARTY-LICENSES.txt"
-# parti private di manuale e README tra "<!-- PRIVATA -->" e "<!-- /PRIVATA -->" (README: righe "#PRIVATA" e "#/PRIVATA")
-filtra() { python3 - "$1" "$2" $PUBBLICA 0 <<'F'
-import re, sys
-s = open(sys.argv[1], encoding="utf-8").read()
-if sys.argv[3] == "1":
-    s = re.sub(r"<!-- PRIVATA -->.*?<!-- /PRIVATA -->\n?", "", s, flags=re.S)
-    s = re.sub(r"^#PRIVATA\n.*?^#/PRIVATA\n", "", s, flags=re.S | re.M)
-else:
-    s = re.sub(r"<!-- /?PRIVATA -->\n?", "", s)
-    s = re.sub(r"^#/?PRIVATA\n", "", s, flags=re.M)
-s = re.sub(r"<!-- PUBBLICA -->(.*?)<!-- /PUBBLICA -->\n?", lambda m: m.group(1) if sys.argv[3] == "1" else "", s, flags=re.S)
-s = re.sub(r"^#PUBBLICA\n(.*?)^#/PUBBLICA\n", lambda m: m.group(1) if sys.argv[3] == "1" else "", s, flags=re.S | re.M)
-open(sys.argv[2], "w", encoding="utf-8").write(s)
-F
-}
-filtra ../README.txt "$T/README.txt"
-crlf "$T/README.txt" "$OUT/README.txt"
-filtra ../Manual.html "$OUT/Manual.html"
+crlf ../README.txt "$OUT/README.txt"
+crlf ../../LICENSE "$OUT/LICENSE.txt"
 V=$(sed -n 's/^#define IML_VERSIONE *"\(.*\)"/\1/p' versione.h)
-Z="IM-LINK-Win-$V.zip"
-rm -f "$BASE/IM-LINK-Win.zip" "$BASE/$Z"
-( cd "$BASE" && zip -qrX "$Z" "IM-LINK Win" -x "*.DS_Store" )
+Z="STX-Link-$V.zip"
+rm -f "$BASE/$Z"
+( cd "$BASE" && zip -qrX "$Z" "STX Link" -x "*.DS_Store" )
 echo "Fatto: $(cd "$BASE" && pwd)/$Z  (versione $V, build $BUILD)"
 echo "SHA-256: $(shasum -a 256 "$BASE/$Z" | cut -d' ' -f1)"

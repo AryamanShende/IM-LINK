@@ -1,5 +1,5 @@
 // Pannello impostazioni come IM-LINK Mac: a destra, largo 280 punti, si apre e si chiude con Tab. Dal 24 dic 2026, come
-// sul Mac (Fianco.swift), accanto c'è una colonna di icone sempre in vista (Source · Image · Color · Record · Live · Phones ·
+// sul Mac (Fianco.swift), accanto c'è una colonna di icone sempre in vista (Source · Record · Live · Share ·
 // Output):
 // ogni icona apre solo la sua sezione, ripremendola il pannello si chiude. I comandi (Rec, Replay,
 // Slow-mo, Live, Raw/Output) stanno nella barra sopra il video (main.cpp). Disegnato con GDI in un'immagine che il
@@ -19,7 +19,8 @@ public:
     static int larghezza(int dpi) { return MulDiv(280, dpi, 96); }
     static int fianco(int dpi) { return MulDiv(62, dpi, 96); }      // colonna di icone (come Fianco.larghezza del Mac)
     static constexpr int kSchede = 7;
-    static constexpr int kTelefoni = 5;          // sezione Phones
+    static constexpr int kTelefoni = 5;          // sezione Share
+    static constexpr bool visibile(int i) { return i != 1 && i != 2; }   // Image e Color tolte
     static const wchar_t *const *nomiSchede();
     /// Suggerimento sotto il mouse (coordinate del pannello), nullptr se non c'è.
     const wchar_t *aiuto(int x, int y) const;
@@ -29,7 +30,9 @@ public:
     // condivisione ai telefoni (Phones): stato da mostrare, lo aggiorna la finestra
     bool telAcceso = false;
     int telQuanti = 0;
+    int telPorta = 0;
     std::string telIndirizzo, telErrore;
+    std::wstring telTempi;                       // misura e tempi di /video, vuoto se nessuno guarda
     int provaScorri = 0;                              // solo prove: scorrimento iniziale (px)
     bool rallentando = false;                    // per la scritta del pulsante
     int secondi = 0;
@@ -52,7 +55,7 @@ private:
         kInquadra, kLum, kCon, kSat, kAzzera, kLut, kLutForza, kLogo, kAngolo, kLogoImg, kLogoDim, kObs, kHdmi,
         kHdmiSorgente, kVai, kSorgente,
         kServizio, kChiave, kQualita, kMic, kMicVol, kMusica, kMusicaVol,
-        kRallenty, kLogoScegli, kFinestra, kCartella, kSupporto, kCondividi, kCentra,
+        kRallenty, kLogoScegli, kFinestra, kCartella, kCondividi, kCondividiRete, kCentra,
     };
     enum Tipo { pulsante, casella, tendina, cursore, testo };   // testo: solo per il suggerimento
     struct Zona { Id id; Tipo tipo; RECT r; bool attivo; const wchar_t *aiuto; };

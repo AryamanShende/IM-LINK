@@ -15,12 +15,13 @@ BEGIN
   BEGIN
     BLOCK "040904B0"
     BEGIN
-      VALUE "CompanyName", "IMFPV"
-      VALUE "FileDescription", "IM-LINK Win"
-      VALUE "ProductName", "IM-LINK Win"
+      VALUE "CompanyName", "STX Link"
+      VALUE "FileDescription", "STX Link"
+      VALUE "ProductName", "STX Link"
       VALUE "FileVersion", IML_VERSIONE
       VALUE "ProductVersion", IML_VERSIONE " build " IML_BUILD
-      VALUE "OriginalFilename", "IM-LINK Win.exe"
+      VALUE "OriginalFilename", "STX Link.exe"
+      VALUE "LegalCopyright", "Based on IM-LINK, Copyright (c) 2026 IMFPV - Ivan Molè (MIT)"
     END
   END
   BLOCK "VarFileInfo"
