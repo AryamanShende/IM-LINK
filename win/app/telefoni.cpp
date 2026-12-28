@@ -81,23 +81,26 @@ public:
                 }
                 for (int x = 0; x < w / 2; x++) {        // la parte del colore, uguale per due punti e due righe
                     const int U = u_[size_t(x)] - 128, V = v_[size_t(x)] - 128;
-                    b_[size_t(x)] = bU * U + 128; g_[size_t(x)] = -gU * U - gV * V + 128; r_[size_t(x)] = rV * V + 128;
+                    const size_t c = size_t(x) * 2;
+                    b_[c] = b_[c + 1] = bU * U + 128; g_[c] = g_[c + 1] = -gU * U - gV * V + 128; r_[c] = r_[c + 1] = rV * V + 128;
                 }
             }
-            uint8_t *d = px.data() + size_t(y) * size_t(passo);
-            for (int x = 0; x < w; x++) {
-                const int Y = (y_[size_t(x)] - zero) * kY;
-                const size_t c = size_t(x / 2);
-                d[3 * x] = c8((Y + b_[c]) >> 8);
-                d[3 * x + 1] = c8((Y + g_[c]) >> 8);
-                d[3 * x + 2] = c8((Y + r_[c]) >> 8);
-            }
+            // prima i tre colori separati (il compilatore usa le istruzioni vettoriali), poi si intrecciano
+            componi(y_.data(), b_.data(), zero, kY, w, pb_.data());
+            componi(y_.data(), g_.data(), zero, kY, w, pg_.data());
+            componi(y_.data(), r_.data(), zero, kY, w, pr_.data());
+            intreccia(pb_.data(), pg_.data(), pr_.data(), w, px.data() + size_t(y) * size_t(passo));
         }
     }
 
 private:
     struct Punto { int a, b, q; };                       // i due campioni vicini e il peso del secondo (0…128)
-    static uint8_t c8(int v) { return uint8_t(v < 0 ? 0 : v > 255 ? 255 : v); }
+    static void componi(const uint8_t *__restrict y, const int *__restrict c, int zero, int k, int n, uint8_t *__restrict o) {
+        for (int x = 0; x < n; x++) o[x] = uint8_t(std::clamp(((y[x] - zero) * k + c[x]) >> 8, 0, 255));
+    }
+    static void intreccia(const uint8_t *__restrict b, const uint8_t *__restrict g, const uint8_t *__restrict r, int n, uint8_t *__restrict d) {
+        for (int x = 0; x < n; x++) { d[3 * x] = b[x]; d[3 * x + 1] = g[x]; d[3 * x + 2] = r[x]; }
+    }
     static std::vector<Punto> punti(int n, int da) {
         std::vector<Punto> p;
         for (int i = 0; i < n; i++) {
@@ -120,11 +123,13 @@ private:
         tmp_.resize(size_t(sw) + 2);
         y_.resize(size_t(w)); u_.resize(size_t(w)); v_.resize(size_t(w));
         b_.resize(size_t(w)); g_.resize(size_t(w)); r_.resize(size_t(w));
+        pb_.resize(size_t(w)); pg_.resize(size_t(w)); pr_.resize(size_t(w));
     }
     /// Una riga d'uscita: prima fra due righe, poi fra due colonne. salto 2 = U e V alternati (NV12).
     void riga(const uint8_t *piano, int linea, int n, const Punto &p, const std::vector<Punto> &col, int m, int salto, uint8_t *o) {
         const uint8_t *r0 = piano + ptrdiff_t(p.a) * linea, *r1 = piano + ptrdiff_t(p.b) * linea;
         const int q = p.q;
+        if (salto == 1 && q == 0 && m == n) { std::memcpy(o, r0, size_t(m)); return; }   // stessa misura: niente da calcolare
         uint8_t *t = tmp_.data();
         if (salto == 1) for (int x = 0; x < n; x++) t[x] = uint8_t((r0[x] * (128 - q) + r1[x] * q + 64) >> 7);
         else for (int x = 0; x < n; x++) t[x] = uint8_t((r0[2 * x] * (128 - q) + r1[2 * x] * q + 64) >> 7);
@@ -133,7 +138,7 @@ private:
     }
     int sw_ = 0, sh_ = 0, cw_ = 0;
     std::vector<Punto> px_, py_, cx_, cy_;
-    std::vector<uint8_t> tmp_, y_, u_, v_;
+    std::vector<uint8_t> tmp_, y_, u_, v_, pb_, pg_, pr_;
     std::vector<int> b_, g_, r_;
 };
 
